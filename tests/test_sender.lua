@@ -30,6 +30,17 @@ local function fireLogic(times)
     end
 end
 
+local function answer(request, reply)
+    Mock.answer(request, reply)
+    fireLogic(1)
+end
+
+local function answerOnly(request, reply)
+    local before = #Mock.requests
+    Mock.answer(request, reply)
+    return #Mock.requests - before
+end
+
 local function titleOf(request)
     return Json.decode(request.body).embeds[1].title
 end
@@ -47,7 +58,7 @@ function T.a_table_body_is_sent_as_json()
     assert(request.headers["Content-Type"] == "application/json")
     assert(request.base == Plugin.urls.test)
     assert(titleOf(request) == "Died")
-    Mock.answer(request, { status = 204, data = "" })
+    answer(request, { status = 204, data = "" })
     assert(got.ok == true and got.status == 204)
 end
 
@@ -56,7 +67,7 @@ function T.sends_one_at_a_time_in_order()
     sender:Post("1/abc", embed("a"))
     sender:Post("1/abc", embed("b"))
     assert(#Mock.requests == 1)
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(#Mock.requests == 2 and titleOf(Mock.requests[2]) == "b")
 end
 
@@ -72,7 +83,7 @@ function T.a_full_queue_drops_the_oldest_waiting()
     end)
     assert(dropped and dropped.ok == false and dropped.error == "dropped")
     assert(#lines == 1)
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(titleOf(Mock.requests[2]) == "w2")
 end
 
@@ -81,9 +92,10 @@ function T.a_404_is_rejected_and_a_timeout_is_network()
     local a, b
     printedBy(function()
         sender:Post("1/abc", embed("a"), function(r) a = r end)
-        Mock.answer(Mock.requests[1], { status = 404, data = '{"message":"Unknown Webhook"}' })
+        answer(Mock.requests[1], { status = 404, data = '{"message":"Unknown Webhook"}' })
         sender:Post("1/abc", embed("b"), function(r) b = r end)
         Mock.fail(Mock.requests[2], { timedOut = true })
+        fireLogic(1)
     end)
     assert(a.ok == false and a.error == "rejected" and a.status == 404)
     assert(b.ok == false and b.error == "network")
@@ -94,7 +106,7 @@ function T.a_throwing_callback_does_not_stop_the_queue()
     local lines = printedBy(function()
         sender:Post("1/abc", embed("a"), function() error("boom") end)
         sender:Post("1/abc", embed("b"))
-        Mock.answer(Mock.requests[1], { status = 204, data = "" })
+        answer(Mock.requests[1], { status = 204, data = "" })
     end)
     assert(#Mock.requests == 2)
     assert(#lines == 1)
@@ -105,7 +117,7 @@ function T.a_result_that_is_not_a_function_is_logged_and_raises_nothing()
     local sender = newSender({ name = "my-plugin" })
     local lines = printedBy(function()
         sender:Get("status", { x = 1 })
-        Mock.answer(Mock.requests[1], { status = 200, data = "" })
+        answer(Mock.requests[1], { status = 200, data = "" })
     end)
     assert(#lines == 1)
     assert(lines[1] == "[webhooks] my-plugin: the result function raised an error")
@@ -122,7 +134,7 @@ end
 function T.headers_are_added_to_every_request()
     local sender = newSender({ headers = { Authorization = "Bearer abc" } })
     sender:Post("a/b", { n = 1 })
-    Mock.answer(Mock.requests[1], { status = 200, data = "" })
+    answer(Mock.requests[1], { status = 200, data = "" })
     sender:Get("a/b")
     assert(Mock.requests[1].headers.Authorization == "Bearer abc")
     assert(Mock.requests[1].headers["Content-Type"] == "application/json")
@@ -135,7 +147,7 @@ function T.get_sends_no_body_and_returns_the_response_text()
     sender:Get("status", function(r) result = r end)
     local request = Mock.requests[1]
     assert(request.method == "GET" and request.body == nil and request.path == "status")
-    Mock.answer(request, { status = 200, data = '{"up":true}' })
+    answer(request, { status = 200, data = '{"up":true}' })
     assert(result.ok == true and result.status == 200 and result.body == '{"up":true}')
 end
 
@@ -145,6 +157,7 @@ function T.a_failed_request_has_an_empty_body()
     printedBy(function()
         sender:Get("status", function(r) result = r end)
         Mock.fail(Mock.requests[1], { timedOut = true })
+        fireLogic(1)
     end)
     assert(result.ok == false and result.status == 0 and result.body == "")
 end
@@ -173,9 +186,9 @@ function T.posting_from_inside_a_callback_keeps_the_order()
         sender:Post("a/b", "third")
     end)
     sender:Post("a/b", "second")
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(#Mock.requests == 2 and Mock.requests[2].body == "second")
-    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    answer(Mock.requests[2], { status = 204, data = "" })
     assert(#Mock.requests == 3 and Mock.requests[3].body == "third")
 end
 
@@ -184,8 +197,9 @@ function T.no_log_line_ever_holds_a_secret()
     local lines = printedBy(function()
         sender:Post("1/SECRETPATH", "SECRETBODY")
         Mock.fail(Mock.requests[1], { timedOut = true })
+        fireLogic(1)
         sender:Post("1/SECRETPATH", "SECRETBODY")
-        Mock.answer(Mock.requests[2], { status = 404, data = "SECRETANSWER" })
+        answer(Mock.requests[2], { status = 404, data = "SECRETANSWER" })
         HTTPRequest.new = function(_, path) error("bad path " .. path) end
         sender:Post("1/SECRETPATH", "SECRETBODY")
     end)
@@ -199,7 +213,7 @@ function T.log_lines_name_the_sender()
     local sender = newSender({ name = "my-plugin" })
     local lines = printedBy(function()
         sender:Post("a/b", "x")
-        Mock.answer(Mock.requests[1], { status = 404, data = "" })
+        answer(Mock.requests[1], { status = 404, data = "" })
     end)
     assert(lines[1] == "[webhooks] my-plugin: send failed: rejected (status 404)")
 end
@@ -222,7 +236,7 @@ function T.a_late_answer_to_a_request_that_raised_is_ignored()
     end)
     HTTPRequest.new = realNew
     sender:Post("a/b", "second")
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(calls == 1)
     assert(Mock.requests[1].cancelled)
     assert(#Mock.requests == 2)
@@ -258,7 +272,7 @@ function T.a_429_waits_then_sends_the_same_body_again()
     fireLogic(3)
     assert(#Mock.requests == 2)
     assert(Mock.requests[2].body == Mock.requests[1].body)
-    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    answer(Mock.requests[2], { status = 204, data = "" })
     assert(got.ok)
 end
 
@@ -344,7 +358,7 @@ function T.an_answer_after_reset_is_ignored()
     local called = false
     sender:Post("a/b", "first", function() called = true end)
     sender:Reset()
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(not called and #Mock.requests == 1)
 end
 
@@ -352,7 +366,7 @@ function T.reset_from_inside_a_callback_sends_nothing_more()
     local sender = newSender()
     sender:Post("a/b", "first", function() sender:Reset() end)
     sender:Post("a/b", "second")
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(#Mock.requests == 1 and not Mock.subscribed("Logic"))
     sender:Post("a/b", "after")
     assert(#Mock.requests == 2 and Mock.requests[2].body == "after")
@@ -365,9 +379,9 @@ function T.two_senders_do_not_wait_for_each_other()
     Mock.answer(Mock.requests[1], { status = 429, data = "", header = "Retry-After: 60\r\n" })
     quick:Post("a/b", "quick one")
     assert(#Mock.requests == 2 and Mock.requests[2].body == "quick one")
-    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    answer(Mock.requests[2], { status = 204, data = "" })
     assert(Mock.subscribed("Logic"))
-    fireLogic(3001)
+    fireLogic(3000)
     assert(#Mock.requests == 3 and Mock.requests[3].body == "slow one")
 end
 
@@ -387,7 +401,7 @@ function T.the_library_listens_to_logic_only_while_a_sender_has_work()
     assert(not Mock.subscribed("Logic"))
     sender:Post("a/b", "x")
     assert(Mock.subscribed("Logic"))
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(not Mock.subscribed("Logic"))
     sender:Post("a/b", "y")
     assert(Mock.subscribed("Logic"))
@@ -410,15 +424,16 @@ function T.a_late_answer_to_an_earlier_request_of_the_same_message_is_ignored()
     Mock.answer(Mock.requests[1], { status = 429, data = "" })
     fireLogic(60)
     assert(#Mock.requests == 2)
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(calls == 0)
-    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    answer(Mock.requests[2], { status = 204, data = "" })
     assert(calls == 1)
 end
 
-function T.a_request_that_answers_and_then_raises_finishes_once()
-    local sender = newSender()
+function T.a_request_that_answers_at_once_and_then_raises_finishes_once_with_its_answer()
+    local sender, Sender = newSender()
     local calls = 0
+    local got
     local realNew = HTTPRequest.new
     HTTPRequest.new = function(...)
         local request = realNew(...)
@@ -430,9 +445,16 @@ function T.a_request_that_answers_and_then_raises_finishes_once()
         return request
     end
     local lines = printedBy(function()
-        sender:Post("a/b", "x", function() calls = calls + 1 end)
+        sender:Post("a/b", "x", function(r)
+            calls = calls + 1
+            got = r
+        end)
+        assert(calls == 0)
+        fireLogic(1)
     end)
-    assert(calls == 1 and #lines == 0)
+    assert(calls == 1 and got.ok == true and #lines == 0)
+    fireLogic(Sender.GIVE_UP)
+    assert(calls == 1)
 end
 
 function T.stop_all_from_inside_a_callback_stops_the_sender_that_is_calling_back()
@@ -441,7 +463,7 @@ function T.stop_all_from_inside_a_callback_stops_the_sender_that_is_calling_back
     first:Post("a/b", "first", function() Sender.StopAll() end)
     first:Post("a/b", "second")
     second:Post("a/b", "other")
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(Mock.requests[2].cancelled and #Mock.requests == 2)
     assert(not Mock.subscribed("Logic"))
 end
@@ -462,12 +484,12 @@ function T.the_library_subscribes_once_for_a_run_of_queued_messages()
     end
     sender:Post("a/b", "one")
     sender:Post("a/b", "two")
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
-    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[2], { status = 204, data = "" })
     assert(subscribes == 1 and unsubscribes == 1)
 end
 
-function T.stop_all_reaches_a_sender_whose_request_answered_at_once()
+function T.stop_all_from_a_result_function_reaches_a_sender_whose_request_answered_inside_post()
     local sender, Sender = newSender()
     local realNew = HTTPRequest.new
     HTTPRequest.new = function(...)
@@ -485,11 +507,12 @@ function T.stop_all_reaches_a_sender_whose_request_answered_at_once()
         Sender.StopAll()
     end)
     HTTPRequest.new = realNew
+    fireLogic(1)
     assert(#Mock.requests == 1)
     assert(not Mock.subscribed("Logic"))
 end
 
-function T.tick_inside_a_callback_does_nothing_and_sending_goes_on()
+function T.a_logic_event_inside_a_result_function_does_nothing_and_sending_goes_on()
     local sender = newSender()
     local tickRaised
     local secondDone
@@ -500,11 +523,77 @@ function T.tick_inside_a_callback_does_nothing_and_sending_goes_on()
             secondDone = result
         end)
     end)
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    answer(Mock.requests[1], { status = 204, data = "" })
     assert(tickRaised == false)
     assert(#Mock.requests == 2)
-    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    answer(Mock.requests[2], { status = 204, data = "" })
     assert(secondDone and secondDone.ok == true)
+end
+
+function T.the_next_queued_message_is_not_started_inside_a_callback()
+    local sender = newSender()
+    sender:Post("a/b", "first")
+    sender:Post("a/b", "second")
+    assert(answerOnly(Mock.requests[1], { status = 204, data = "" }) == 0)
+    assert(#Mock.requests == 1)
+    fireLogic(1)
+    assert(#Mock.requests == 2 and Mock.requests[2].body == "second")
+end
+
+function T.a_result_function_is_called_on_the_next_logic_event()
+    local sender = newSender()
+    local calls = 0
+    local got
+    sender:Post("a/b", "x", function(r)
+        calls = calls + 1
+        got = r
+    end)
+    answerOnly(Mock.requests[1], { status = 204, data = "" })
+    assert(calls == 0)
+    fireLogic(1)
+    assert(calls == 1 and got.ok == true)
+end
+
+function T.a_post_from_a_result_function_is_not_started_inside_a_callback()
+    local sender = newSender()
+    sender:Post("a/b", "first", function()
+        sender:Post("a/b", "second")
+    end)
+    assert(answerOnly(Mock.requests[1], { status = 204, data = "" }) == 0)
+    assert(#Mock.requests == 1)
+    fireLogic(1)
+    assert(#Mock.requests == 2 and Mock.requests[2].body == "second")
+end
+
+function T.a_429_is_sent_again_51_logic_events_after_the_answer()
+    local sender = newSender()
+    sender:Post("a/b", "x")
+    local reply = { status = 429, data = "", header = "Retry-After: 1\r\n" }
+    Mock.answer(Mock.requests[1], reply)
+    fireLogic(50)
+    assert(#Mock.requests == 1)
+    fireLogic(1)
+    assert(#Mock.requests == 2)
+end
+
+function T.an_answer_recorded_before_reset_is_forgotten()
+    local sender = newSender()
+    local called = false
+    sender:Post("a/b", "x", function() called = true end)
+    answerOnly(Mock.requests[1], { status = 204, data = "" })
+    sender:Reset()
+    fireLogic(10)
+    assert(not called and #Mock.requests == 1)
+end
+
+function T.an_answer_just_before_the_give_up_is_handled_not_given_up()
+    local sender, Sender = newSender()
+    local got
+    sender:Post("a/b", "x", function(r) got = r end)
+    fireLogic(Sender.GIVE_UP - 1)
+    answerOnly(Mock.requests[1], { status = 204, data = "" })
+    fireLogic(1)
+    assert(got.ok == true and not Mock.requests[1].cancelled)
 end
 
 return T

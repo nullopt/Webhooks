@@ -86,6 +86,11 @@ sender:Post("1234/abcd", { content = "Hello" }, function(result)
 end)
 ```
 
+The library calls the function on the game's next Logic event after the answer, within
+about 20 ms, never inside the request's callback. The library never starts a request inside one
+of its own requests' callbacks. A `Post` or `Get` you make from inside your own `HTTPRequest`
+callback can start its request there, so make it from a Logic event instead.
+
 At most 8 messages wait behind the one being sent. When a ninth comes, the oldest waiting
 message is dropped and its function gets the error `"dropped"`. The queue is full, so a
 function told `"dropped"` should not post the same message again from inside itself: that post

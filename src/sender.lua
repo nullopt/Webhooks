@@ -130,21 +130,34 @@ function Sender:abandon(entry)
     self:finish(entry, networkResult())
 end
 
-local function waitOut(entry, request)
+local function waitOut(entry)
     entry.retries = entry.retries + 1
     entry.request = nil
     entry.waiting = true
-    -- the first Logic event after the answer only starts the wait, hence the + 1.
-    entry.eventsLeft = math.ceil(retrySeconds(request) * EVENTS_PER_SECOND) + 1
+    entry.eventsLeft = math.ceil(entry.retryAfter * EVENTS_PER_SECOND)
 end
 
+local function record(entry, request)
+    entry.result = resultOf(request)
+    if entry.result.error == "rate_limited" then
+        entry.retryAfter = retrySeconds(request)
+    end
+end
+
+-- the game's callback only records the answer: a request started or a caller's function run
+-- inside it is reported to crash the client on some computers. the next Logic event acts on it.
 function Sender:answered(entry, request)
     if self.current ~= entry or entry.request ~= request then
         return
     end
-    local result = resultOf(request)
+    record(entry, request)
+end
+
+function Sender:handleAnswer(entry)
+    local result = entry.result
+    entry.result = nil
     if result.error == "rate_limited" and entry.retries < Sender.MAX_RETRIES then
-        waitOut(entry, request)
+        waitOut(entry)
     else
         self:finish(entry, result)
     end
@@ -179,7 +192,7 @@ function Sender:send(entry)
     entry.eventsLeft = Sender.GIVE_UP
     self.current = entry
     -- the error is not printed: one raised by HTTPRequest.new could contain the path.
-    if not pcall(self.start, self, entry) and self.current == entry then
+    if not pcall(self.start, self, entry) and self.current == entry and not entry.result then
         self:abandon(entry)
     end
 end
@@ -187,6 +200,10 @@ end
 function Sender:tick()
     local entry = self.current
     if not entry then
+        return
+    end
+    if entry.result then
+        self:handleAnswer(entry)
         return
     end
     entry.eventsLeft = entry.eventsLeft - 1
