@@ -1,0 +1,144 @@
+# Webhooks
+
+Webhooks sends GET and POST requests for your plugin. It sends one request at a time for each
+sender and keeps a short queue behind it. When the server answers 429 (too many requests), it
+waits and sends the request again. When a request gets no answer, it gives up on it.
+
+It cannot receive anything. It only sends.
+
+## Add the dependency
+
+In your plugin's `plugin.json`, ask for the library. The value is the folder name of the library
+in your development folder. Use the Plugin Hub ID once the library has one.
+
+```json
+"requiredDependencies": { "webhooks": "webhooks" }
+```
+
+## Allow your host
+
+Your own manifest lists the host you send to under `urls`, and asks for `httpAccess`. The
+library asks for `httpAccess` too. The player allows it once.
+
+```json
+"urls": { "hook": "https://discord.com/api/webhooks/" },
+"requiredPermissions": ["httpAccess"]
+```
+
+## Send a request
+
+Make one sender for each host. `url` is a value from your `urls`. `name` shows in log lines.
+
+```lua
+local webhooks = require("webhooks")
+
+local sender = webhooks.NewSender({
+    url = Plugin.urls.hook,
+    name = "my-plugin",
+})
+```
+
+`headers` is optional. Its headers are added to every request:
+
+```lua
+local sender = webhooks.NewSender({
+    url = Plugin.urls.api,
+    name = "my-plugin",
+    headers = { Authorization = "Bearer abc" },
+})
+```
+
+Post a table. It is sent as JSON, with the header `Content-Type: application/json`:
+
+```lua
+sender:Post("1234/abcd", { content = "Hello" })
+```
+
+Post a string. It is sent as it is, with no `Content-Type` unless you pass it in `headers`:
+
+```lua
+local sender = webhooks.NewSender({
+    url = Plugin.urls.api,
+    name = "my-plugin",
+    headers = { ["Content-Type"] = "text/plain" },
+})
+sender:Post("log", "player died")
+```
+
+Get:
+
+```lua
+sender:Get("status")
+```
+
+Each call takes an optional last argument, a function that receives the result:
+
+```lua
+sender:Post("1234/abcd", { content = "Hello" }, function(result)
+    if not result.ok then
+        print("send failed: " .. result.error)
+    end
+end)
+```
+
+At most 8 messages wait behind the one being sent. When a ninth comes, the oldest waiting
+message is dropped and its function gets the error `"dropped"`.
+
+## The result
+
+| Field | Meaning |
+|---|---|
+| `ok` | `true` when the status is 200 to 299. |
+| `status` | The HTTP status. `0` when there was no answer. |
+| `body` | The text of the answer. `""` when there was none. |
+| `error` | Missing when `ok` is `true`. Otherwise one of the names below. |
+
+The error names:
+
+- `"network"`: no answer, a timeout, or no answer within 1500 Logic events (30 seconds).
+- `"rejected"`: the server answered with a status that is not 200 to 299 and not 429.
+- `"rate_limited"`: the server answered 429 three times. The message is sent again twice before
+  this is reported.
+- `"dropped"`: the queue was full and this message was the oldest waiting.
+
+After a 429 the library waits for the `Retry-After` header (seconds), or `retry_after` in the
+JSON body, or one second. The wait is never less than 1 second or more than 60.
+
+## Stop on shutdown
+
+Call `Reset` in your `PluginShutdown`. It forgets the queue and cancels the request in flight.
+No result function is called.
+
+```lua
+function PluginShutdown()
+    sender:Reset()
+end
+```
+
+## JSON
+
+`webhooks.Json` is the encoder and decoder the library uses.
+
+```lua
+local text = webhooks.Json.Encode({ name = "Ada", levels = webhooks.Json.Array({ 1, 2, 3 }) })
+local value, err = webhooks.Json.Decode(text)
+```
+
+`Encode` raises an error when the value has no JSON form. `Decode` returns `nil` and a message
+when the text is not valid JSON. `Json.Array` marks a list so that an empty one is written as
+`[]` and not `{}`.
+
+## What it never does
+
+It never prints or keeps a path, URL, header or body. A log line holds the sender's name, the
+error name and the status, and nothing else.
+
+## Running the tests
+
+From the library's folder:
+
+```
+lua tests/run.lua
+```
+
+The tests run on Lua 5.1 and 5.4.

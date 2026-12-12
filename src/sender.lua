@@ -3,6 +3,12 @@ local Json = require("json")
 local Sender = {}
 Sender.__index = Sender
 Sender.MAX_WAITING = 8
+Sender.GIVE_UP = 1500
+Sender.MAX_RETRIES = 2
+
+local KEY = "webhooks"
+local EVENTS_PER_SECOND = 50
+local working = {}
 
 local function networkResult()
     return { ok = false, status = 0, error = "network", body = "" }
@@ -21,6 +27,36 @@ local function resultOf(request)
         result.error = "rejected"
     end
     return result
+end
+
+local function retrySeconds(request)
+    local header = (request.header or ""):lower()
+    local seconds = tonumber(header:match("retry%-after:%s*([%d%.]+)"))
+    if not seconds then
+        local body = Json.Decode(request.data)
+        if type(body) == "table" then
+            seconds = tonumber(body.retry_after)
+        end
+    end
+    return math.max(1, math.min(60, seconds or 1))
+end
+
+local function cancel(entry)
+    if entry.request then
+        pcall(entry.request.Cancel, entry.request)
+    end
+end
+
+local function onLogic()
+    local senders = {}
+    for sender in pairs(working) do
+        senders[#senders + 1] = sender
+    end
+    for _, sender in ipairs(senders) do
+        if working[sender] then
+            pcall(sender.tick, sender)
+        end
+    end
 end
 
 function Sender.New(options)
@@ -47,8 +83,24 @@ function Sender:logFailure(why)
     print("[webhooks] " .. self.name .. ": send failed: " .. why)
 end
 
+function Sender:setCurrent(entry)
+    self.current = entry
+    if entry and not working[self] then
+        local first = next(working) == nil
+        working[self] = true
+        if first then
+            Event.Logic.Subscribe(KEY, onLogic)
+        end
+    elseif not entry and working[self] then
+        working[self] = nil
+        if next(working) == nil then
+            Event.Logic.Unsubscribe(KEY)
+        end
+    end
+end
+
 function Sender:finish(entry, result)
-    self.current = nil
+    self:setCurrent(nil)
     if not result.ok then
         self:logFailure(tostring(result.error) .. " (status " .. tostring(result.status) .. ")")
     end
@@ -57,6 +109,31 @@ function Sender:finish(entry, result)
     callDone(entry, result)
     self.finishing = false
     self:next()
+end
+
+function Sender:abandon(entry)
+    self:setCurrent(nil)
+    cancel(entry)
+    self:finish(entry, networkResult())
+end
+
+function Sender:waitOut(entry, request)
+    entry.retries = entry.retries + 1
+    entry.request = nil
+    entry.waiting = true
+    entry.eventsLeft = math.ceil(retrySeconds(request) * EVENTS_PER_SECOND) + 1
+end
+
+function Sender:answered(entry, request)
+    if self.current ~= entry or entry.request ~= request then
+        return
+    end
+    local result = resultOf(request)
+    if result.error == "rate_limited" and entry.retries < Sender.MAX_RETRIES then
+        self:waitOut(entry, request)
+    else
+        self:finish(entry, result)
+    end
 end
 
 function Sender:start(entry)
@@ -69,9 +146,7 @@ function Sender:start(entry)
         started:AddHeader("Content-Type", "application/json")
     end
     local function answered(request)
-        if self.current == entry then
-            self:finish(entry, resultOf(request))
-        end
+        self:answered(entry, request)
     end
     if entry.method == "POST" then
         started:Post(entry.body, answered)
@@ -81,15 +156,25 @@ function Sender:start(entry)
 end
 
 function Sender:send(entry)
-    self.current = entry
+    entry.waiting = false
+    entry.eventsLeft = Sender.GIVE_UP
+    self:setCurrent(entry)
     -- The error is not printed: one raised by HTTPRequest.new could contain the path.
-    if not pcall(self.start, self, entry) then
-        self.current = nil
-        if entry.request then
-            pcall(entry.request.Cancel, entry.request)
-        end
-        self.current = entry
-        self:finish(entry, networkResult())
+    if not pcall(self.start, self, entry) and self.current == entry then
+        self:abandon(entry)
+    end
+end
+
+function Sender:tick()
+    local entry = self.current
+    entry.eventsLeft = entry.eventsLeft - 1
+    if entry.eventsLeft > 0 then
+        return
+    end
+    if entry.waiting then
+        self:send(entry)
+    else
+        self:abandon(entry)
     end
 end
 
@@ -104,6 +189,7 @@ function Sender:next()
 end
 
 function Sender:add(entry)
+    entry.retries = 0
     local busy = self.current or self.finishing
     if busy and #self.queue >= Sender.MAX_WAITING then
         local oldest = table.remove(self.queue, 1)
@@ -125,6 +211,26 @@ end
 
 function Sender:Get(path, onDone)
     self:add({ method = "GET", path = path, onDone = onDone })
+end
+
+function Sender:Reset()
+    local entry = self.current
+    self.queue = {}
+    self.finishing = false
+    self:setCurrent(nil)
+    if entry then
+        cancel(entry)
+    end
+end
+
+function Sender.StopAll()
+    local senders = {}
+    for sender in pairs(working) do
+        senders[#senders + 1] = sender
+    end
+    for _, sender in ipairs(senders) do
+        sender:Reset()
+    end
 end
 
 return Sender

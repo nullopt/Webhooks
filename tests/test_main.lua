@@ -25,4 +25,15 @@ function T.main_offers_new_sender()
     assert(Webhooks.NewSender == require("sender").New)
 end
 
+function T.shutdown_stops_every_sender()
+    local Mock = require("mock")
+    Mock.install()
+    package.loaded.sender = nil
+    local Webhooks = dofile("src/main.lua")
+    local sender = Webhooks.NewSender({ url = Plugin.urls.test, name = "test" })
+    sender:Post("a/b", "x")
+    PluginShutdown()
+    assert(Mock.requests[1].cancelled and not Mock.subscribed("Logic"))
+end
+
 return T

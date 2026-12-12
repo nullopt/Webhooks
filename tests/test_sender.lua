@@ -24,6 +24,12 @@ local function printedBy(action)
     return lines
 end
 
+local function fireLogic(times)
+    for _ = 1, times do
+        Mock.fire("Logic", {})
+    end
+end
+
 local function titleOf(request)
     return Json.Decode(request.body).embeds[1].title
 end
@@ -203,6 +209,184 @@ function T.a_late_answer_to_a_request_that_raised_is_ignored()
     assert(#Mock.requests == 2)
     sender:Post("a/b", "third")
     assert(#Mock.requests == 2)
+end
+
+function T.a_429_waits_then_sends_the_same_body_again()
+    local sender = newSender()
+    local got
+    sender:Post("a/b", embed("a"), function(r) got = r end)
+    Mock.answer(Mock.requests[1], { status = 429, data = '{"retry_after":2.0}' })
+    assert(got == nil and #Mock.requests == 1)
+    fireLogic(99)
+    assert(#Mock.requests == 1)
+    fireLogic(3)
+    assert(#Mock.requests == 2)
+    assert(Mock.requests[2].body == Mock.requests[1].body)
+    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    assert(got.ok)
+end
+
+function T.a_429_reads_the_retry_after_header_before_the_body()
+    local sender = newSender()
+    sender:Post("a/b", "x")
+    Mock.answer(Mock.requests[1], {
+        status = 429,
+        data = '{"retry_after":1}',
+        header = "Retry-After: 3\r\n",
+    })
+    fireLogic(140)
+    assert(#Mock.requests == 1)
+    fireLogic(20)
+    assert(#Mock.requests == 2)
+end
+
+function T.a_429_with_neither_waits_one_second_and_long_waits_are_capped()
+    local sender = newSender()
+    sender:Post("a/b", "x")
+    Mock.answer(Mock.requests[1], { status = 429, data = "" })
+    fireLogic(45)
+    assert(#Mock.requests == 1)
+    fireLogic(10)
+    assert(#Mock.requests == 2)
+    Mock.answer(Mock.requests[2], { status = 429, data = "", header = "Retry-After: 600\r\n" })
+    fireLogic(2995)
+    assert(#Mock.requests == 2)
+    fireLogic(10)
+    assert(#Mock.requests == 3)
+end
+
+function T.a_third_429_gives_up()
+    local sender = newSender()
+    local got
+    local lines = printedBy(function()
+        sender:Post("a/b", "x", function(r) got = r end)
+        for i = 1, 3 do
+            Mock.answer(Mock.requests[i], { status = 429, data = '{"retry_after":1}' })
+            fireLogic(60)
+        end
+    end)
+    assert(got.ok == false and got.error == "rate_limited" and #Mock.requests == 3)
+    assert(#lines == 1)
+end
+
+function T.a_request_with_no_answer_is_given_up()
+    local sender, Sender = newSender()
+    local got
+    printedBy(function()
+        sender:Post("a/b", "x", function(r) got = r end)
+        fireLogic(Sender.GIVE_UP - 1)
+        assert(got == nil)
+        fireLogic(1)
+    end)
+    assert(got and got.error == "network" and Mock.requests[1].cancelled)
+    assert(not Mock.subscribed("Logic"))
+end
+
+function T.reset_forgets_the_queue_and_calls_nobody()
+    local sender = newSender()
+    local called = false
+    sender:Post("a/b", "first", function() called = true end)
+    sender:Post("a/b", "second", function() called = true end)
+    sender:Reset()
+    assert(Mock.requests[1].cancelled and not called)
+    fireLogic(10)
+    assert(#Mock.requests == 1 and not Mock.subscribed("Logic"))
+end
+
+function T.an_answer_after_reset_is_ignored()
+    local sender = newSender()
+    local called = false
+    sender:Post("a/b", "first", function() called = true end)
+    sender:Reset()
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    assert(not called and #Mock.requests == 1)
+end
+
+function T.reset_from_inside_a_callback_sends_nothing_more()
+    local sender = newSender()
+    sender:Post("a/b", "first", function() sender:Reset() end)
+    sender:Post("a/b", "second")
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    assert(#Mock.requests == 1 and not Mock.subscribed("Logic"))
+    sender:Post("a/b", "after")
+    assert(#Mock.requests == 2 and Mock.requests[2].body == "after")
+end
+
+function T.two_senders_do_not_wait_for_each_other()
+    local slow, Sender = newSender({ name = "slow" })
+    local quick = Sender.New({ url = Plugin.urls.test, name = "quick" })
+    slow:Post("a/b", "slow one")
+    Mock.answer(Mock.requests[1], { status = 429, data = "", header = "Retry-After: 60\r\n" })
+    quick:Post("a/b", "quick one")
+    assert(#Mock.requests == 2 and Mock.requests[2].body == "quick one")
+    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    assert(Mock.subscribed("Logic"))
+    fireLogic(3001)
+    assert(#Mock.requests == 3 and Mock.requests[3].body == "slow one")
+end
+
+function T.waits_end_when_the_games_tick_counter_restarts()
+    local sender = newSender()
+    sender:Post("a/b", "x")
+    Mock.answer(Mock.requests[1], { status = 429, data = "" })
+    Mock.fire("Logic", { logicTick = 90000 })
+    for tick = 1, 60 do
+        Mock.fire("Logic", { logicTick = tick })
+    end
+    assert(#Mock.requests == 2)
+end
+
+function T.the_library_listens_to_logic_only_while_a_sender_has_work()
+    local sender = newSender()
+    assert(not Mock.subscribed("Logic"))
+    sender:Post("a/b", "x")
+    assert(Mock.subscribed("Logic"))
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    assert(not Mock.subscribed("Logic"))
+    sender:Post("a/b", "y")
+    assert(Mock.subscribed("Logic"))
+end
+
+function T.stop_all_resets_every_sender_with_work()
+    local first, Sender = newSender()
+    local second = Sender.New({ url = Plugin.urls.test, name = "second" })
+    first:Post("a/b", "x")
+    second:Post("a/b", "y")
+    Sender.StopAll()
+    assert(Mock.requests[1].cancelled and Mock.requests[2].cancelled)
+    assert(not Mock.subscribed("Logic"))
+end
+
+function T.a_late_answer_to_an_earlier_request_of_the_same_message_is_ignored()
+    local sender = newSender()
+    local calls = 0
+    sender:Post("a/b", "x", function() calls = calls + 1 end)
+    Mock.answer(Mock.requests[1], { status = 429, data = "" })
+    fireLogic(60)
+    assert(#Mock.requests == 2)
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    assert(calls == 0)
+    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    assert(calls == 1)
+end
+
+function T.a_request_that_answers_and_then_raises_finishes_once()
+    local sender = newSender()
+    local calls = 0
+    local realNew = HTTPRequest.new
+    HTTPRequest.new = function(...)
+        local request = realNew(...)
+        request.Post = function(self, data, callback)
+            self.callback = callback
+            Mock.answer(self, { status = 204, data = "" })
+            error("raised after answering")
+        end
+        return request
+    end
+    printedBy(function()
+        sender:Post("a/b", "x", function() calls = calls + 1 end)
+    end)
+    assert(calls == 1)
 end
 
 return T
