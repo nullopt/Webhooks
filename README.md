@@ -10,8 +10,8 @@ It cannot receive anything. It only sends.
 
 In your plugin's `plugin.json`, ask for the library. The value is the folder name of the library
 in your development folder. Use the Plugin Hub ID once the library has one. The plugin is the
-`src/` folder of this repository: a development folder named `webhooks` holds `src/`, or links
-to it.
+`src/` folder of this repository. In the client, the development plugin folder named `webhooks` is
+that folder itself, or a link to it.
 
 ```json
 "requiredDependencies": { "webhooks": "webhooks" }
@@ -87,9 +87,9 @@ end)
 ```
 
 At most 8 messages wait behind the one being sent. When a ninth comes, the oldest waiting
-message is dropped and its function gets the error `"dropped"`. The queue is full then, so a
-function told `"dropped"` should not post the same message again from inside itself: each such
-post pushes another message out.
+message is dropped and its function gets the error `"dropped"`. The queue is full, so a
+function told `"dropped"` should not post the same message again from inside itself: that post
+goes in, and the queue ends up past its limit.
 
 Only `Post`, `Get` and `Reset` are for you to call. Anything else on a sender is the library's
 own.
@@ -155,7 +155,8 @@ comes back as `{ 1, false, 3 }`.
 
 It never prints or saves a path, URL, header or body. It holds the URL and headers you give
 `NewSender` for as long as the sender exists, and a message only until it is answered or given
-up. A log line holds the sender's name, the error name and the status, and nothing else.
+up. It logs two things, each with the sender's name: a failed send, with the error name and the
+status, and a result function that raised an error, with no detail.
 
 ## Running the tests
 

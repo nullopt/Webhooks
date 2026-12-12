@@ -104,14 +104,10 @@ function Mock.install()
             return events[name]
         end,
     })
-    local url = setmetatable({}, {
-        __tostring = function()
-            error("the library turned the url into text")
-        end,
-        __concat = function()
-            error("the library turned the url into text")
-        end,
-    })
+    local function refuse()
+        error("the library turned the url into text")
+    end
+    local url = setmetatable({}, { __tostring = refuse, __concat = refuse })
     Plugin = { urls = { test = url } }
     HTTPRequest = {
         new = function(base, path)
