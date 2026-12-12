@@ -179,4 +179,30 @@ function T.log_lines_name_the_sender()
     assert(lines[1] == "[webhooks] my-plugin: send failed: rejected (status 404)")
 end
 
+function T.a_late_answer_to_a_request_that_raised_is_ignored()
+    local sender = newSender()
+    local calls = 0
+    local realNew = HTTPRequest.new
+    HTTPRequest.new = function(...)
+        local request = realNew(...)
+        local realPost = request.Post
+        request.Post = function(self, ...)
+            realPost(self, ...)
+            error("raised after starting")
+        end
+        return request
+    end
+    printedBy(function()
+        sender:Post("a/b", "first", function() calls = calls + 1 end)
+    end)
+    HTTPRequest.new = realNew
+    sender:Post("a/b", "second")
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    assert(calls == 1)
+    assert(Mock.requests[1].cancelled)
+    assert(#Mock.requests == 2)
+    sender:Post("a/b", "third")
+    assert(#Mock.requests == 2)
+end
+
 return T

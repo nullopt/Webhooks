@@ -33,41 +33,50 @@ function Sender.New(options)
         name = name,
         headers = options.headers or {},
         queue = {},
-        current = nil,
         finishing = false,
     }, Sender)
+end
+
+local function callDone(entry, result)
+    if entry.onDone then
+        pcall(entry.onDone, result)
+    end
+end
+
+function Sender:logFailure(why)
+    print("[webhooks] " .. self.name .. ": send failed: " .. why)
 end
 
 function Sender:finish(entry, result)
     self.current = nil
     if not result.ok then
-        local why = tostring(result.error) .. " (status " .. tostring(result.status) .. ")"
-        print("[webhooks] " .. self.name .. ": send failed: " .. why)
+        self:logFailure(tostring(result.error) .. " (status " .. tostring(result.status) .. ")")
     end
     -- A callback may send again; that message must queue behind the ones already waiting.
     self.finishing = true
-    if entry.onDone then
-        pcall(entry.onDone, result)
-    end
+    callDone(entry, result)
     self.finishing = false
     self:next()
 end
 
 function Sender:start(entry)
-    local request = HTTPRequest.new(self.url, entry.path)
+    local started = HTTPRequest.new(self.url, entry.path)
+    entry.request = started
     for key, value in pairs(self.headers) do
-        request:AddHeader(key, value)
+        started:AddHeader(key, value)
     end
     if entry.isJson then
-        request:AddHeader("Content-Type", "application/json")
+        started:AddHeader("Content-Type", "application/json")
     end
-    local function answered(done)
-        self:finish(entry, resultOf(done))
+    local function answered(request)
+        if self.current == entry then
+            self:finish(entry, resultOf(request))
+        end
     end
     if entry.method == "POST" then
-        request:Post(entry.body, answered)
+        started:Post(entry.body, answered)
     else
-        request:Get(answered)
+        started:Get(answered)
     end
 end
 
@@ -75,6 +84,11 @@ function Sender:send(entry)
     self.current = entry
     -- The error is not printed: one raised by HTTPRequest.new could contain the path.
     if not pcall(self.start, self, entry) then
+        self.current = nil
+        if entry.request then
+            pcall(entry.request.Cancel, entry.request)
+        end
+        self.current = entry
         self:finish(entry, networkResult())
     end
 end
@@ -93,10 +107,8 @@ function Sender:add(entry)
     local busy = self.current or self.finishing
     if busy and #self.queue >= Sender.MAX_WAITING then
         local oldest = table.remove(self.queue, 1)
-        print("[webhooks] " .. self.name .. ": send failed: dropped (queue full)")
-        if oldest.onDone then
-            pcall(oldest.onDone, { ok = false, status = 0, error = "dropped", body = "" })
-        end
+        self:logFailure("dropped (queue full)")
+        callDone(oldest, { ok = false, status = 0, error = "dropped", body = "" })
     end
     self.queue[#self.queue + 1] = entry
     self:next()

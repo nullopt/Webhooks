@@ -19,7 +19,6 @@ function T.the_manifest_asks_for_http_access_and_lists_no_urls()
     assert(manifest.urls == nil)
 end
 
-
 function T.main_offers_new_sender()
     require("mock").install()
     local Webhooks = dofile("src/main.lua")

@@ -77,12 +77,16 @@ local function eventNamed(name)
 end
 
 function Mock.fire(name, event)
-    local handlers = {}
-    for _, handler in pairs(Mock.subscribers[name] or {}) do
-        handlers[#handlers + 1] = handler
+    local subscribed = Mock.subscribers[name] or {}
+    local keys = {}
+    for key in pairs(subscribed) do
+        keys[#keys + 1] = key
     end
-    for _, handler in ipairs(handlers) do
-        handler(event or {})
+    for _, key in ipairs(keys) do
+        local handler = subscribed[key]
+        if handler then
+            handler(event)
+        end
     end
 end
 
