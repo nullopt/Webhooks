@@ -443,7 +443,7 @@ function T.stop_all_from_a_callback_of_a_request_that_answered_at_once()
     assert(not Mock.subscribed("Logic"))
 end
 
-function T.a_logic_event_inside_a_callback_raises_nothing_and_sending_goes_on()
+function T.tick_inside_a_callback_does_nothing_and_sending_goes_on()
     local sender = newSender()
     local tickRaised
     local secondDone

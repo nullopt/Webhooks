@@ -46,6 +46,7 @@ end
 local function escapeCharacter(character)
     local byte = character:byte()
     if byte == DEL then
+        -- Returning nil from a gsub callback keeps the original character.
         return nil
     end
     return ESCAPES[character] or string.format("\\u%04X", byte)
@@ -74,7 +75,7 @@ local encodeValue
 local function encodeArray(list, parts, depth)
     for key in pairs(list) do
         if type(key) ~= "number" then
-            error("json: table has both array items and keys", 0)
+            error("json: table has both array items and named keys", 0)
         end
     end
     append(parts, "[")
@@ -183,16 +184,12 @@ local function encodeUtf8(codepoint)
     return string.char(0xF0 + math.floor(codepoint / 0x40000), second, middle, last)
 end
 
-local function readHex4(reader, position)
+local function hexValueAt(reader, position)
     local digits = reader.text:match("^%x%x%x%x", position)
     if not digits then
         fail(position, "bad \\u escape")
     end
     return tonumber(digits, 16)
-end
-
-local function isHighSurrogate(codepoint)
-    return codepoint >= 0xD800 and codepoint <= 0xDBFF
 end
 
 local function isLowSurrogate(codepoint)
@@ -204,7 +201,7 @@ local function readLowSurrogate(reader, high)
     if reader.text:sub(position, position + 1) ~= "\\u" then
         fail(position, "lone surrogate")
     end
-    local low = readHex4(reader, position + 2)
+    local low = hexValueAt(reader, position + 2)
     if not isLowSurrogate(low) then
         fail(position, "bad surrogate pair")
     end
@@ -215,9 +212,9 @@ end
 
 local function decodeUnicodeEscape(reader)
     local start = reader.position
-    local codepoint = readHex4(reader, start + 2)
+    local codepoint = hexValueAt(reader, start + 2)
     reader.position = start + 6
-    if isHighSurrogate(codepoint) then
+    if codepoint >= 0xD800 and codepoint <= 0xDBFF then
         codepoint = readLowSurrogate(reader, codepoint)
     elseif isLowSurrogate(codepoint) then
         fail(start, "lone surrogate")
@@ -282,18 +279,18 @@ end
 
 local decodeValue
 
-local function readSeparator(reader, closer)
+local function reachedEnd(reader, closing)
     skipWhitespace(reader)
     local character = peek(reader)
     if character == "," then
         reader.position = reader.position + 1
         skipWhitespace(reader)
         return false
-    elseif character == closer then
+    elseif character == closing then
         reader.position = reader.position + 1
         return true
     end
-    fail(reader.position, "expected , or " .. closer)
+    fail(reader.position, "expected , or " .. closing)
 end
 
 local function decodeArray(reader, depth)
@@ -310,8 +307,8 @@ local function decodeArray(reader, depth)
             -- A nil would leave a hole in the list, so a null is kept as false.
             value = false
         end
-        list[#list + 1] = value
-    until readSeparator(reader, "]")
+        append(list, value)
+    until reachedEnd(reader, "]")
     return list
 end
 
@@ -335,7 +332,7 @@ local function decodeObject(reader, depth)
         reader.position = reader.position + 1
         skipWhitespace(reader)
         object[key] = decodeValue(reader, depth + 1)
-    until readSeparator(reader, "}")
+    until reachedEnd(reader, "}")
     return object
 end
 
