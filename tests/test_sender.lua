@@ -90,11 +90,25 @@ function T.a_404_is_rejected_and_a_timeout_is_network()
 end
 
 function T.a_throwing_callback_does_not_stop_the_queue()
-    local sender = newSender()
-    sender:Post("1/abc", embed("a"), function() error("boom") end)
-    sender:Post("1/abc", embed("b"))
-    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    local sender = newSender({ name = "my-plugin" })
+    local lines = printedBy(function()
+        sender:Post("1/abc", embed("a"), function() error("boom") end)
+        sender:Post("1/abc", embed("b"))
+        Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    end)
     assert(#Mock.requests == 2)
+    assert(#lines == 1)
+    assert(lines[1] == "[webhooks] my-plugin: the result function raised an error")
+end
+
+function T.a_result_that_is_not_a_function_is_logged_and_raises_nothing()
+    local sender = newSender({ name = "my-plugin" })
+    local lines = printedBy(function()
+        sender:Get("status", { x = 1 })
+        Mock.answer(Mock.requests[1], { status = 200, data = "" })
+    end)
+    assert(#lines == 1)
+    assert(lines[1] == "[webhooks] my-plugin: the result function raised an error")
 end
 
 function T.a_string_body_is_sent_as_it_is_with_no_content_type()
@@ -146,6 +160,9 @@ function T.new_sender_needs_a_url_and_a_name()
     assert(not pcall(Sender.New, { name = "x" }))
     assert(not pcall(Sender.New, { url = Plugin.urls.test }))
     assert(not pcall(Sender.New, { url = Plugin.urls.test, name = "" }))
+    local ok, err = pcall(Sender.New)
+    assert(not ok)
+    assert(err:find("webhooks.NewSender needs a url and a name", 1, true))
 end
 
 function T.posting_from_inside_a_callback_keeps_the_order()
@@ -421,7 +438,7 @@ function T.the_library_subscribes_once_for_a_run_of_queued_messages()
     assert(subscribes == 1 and unsubscribes == 1)
 end
 
-function T.stop_all_from_a_callback_of_a_request_that_answered_at_once()
+function T.stop_all_reaches_a_sender_whose_request_answered_at_once()
     local sender, Sender = newSender()
     local realNew = HTTPRequest.new
     HTTPRequest.new = function(...)

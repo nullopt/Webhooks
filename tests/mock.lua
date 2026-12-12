@@ -104,7 +104,15 @@ function Mock.install()
             return events[name]
         end,
     })
-    Plugin = { urls = { test = "https://example.test/hooks/" } }
+    local url = setmetatable({}, {
+        __tostring = function()
+            error("the library turned the url into text")
+        end,
+        __concat = function()
+            error("the library turned the url into text")
+        end,
+    })
+    Plugin = { urls = { test = url } }
     HTTPRequest = {
         new = function(base, path)
             local request = setmetatable({

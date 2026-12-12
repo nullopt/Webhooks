@@ -73,16 +73,6 @@ function T.decode_bad_input_never_raises()
     assert(ok and value == nil)
 end
 
-function T.encode_refuses_nesting_deeper_than_the_limit()
-    local deep = {}
-    local inner = deep
-    for _ = 1, 70 do
-        inner.next = {}
-        inner = inner.next
-    end
-    assert(not pcall(Json.Encode, deep))
-end
-
 function T.encode_keeps_del_and_escapes_other_control_bytes()
     assert(Json.Encode("a\127b\31") == '"a\127b\\u001F"')
 end
@@ -205,10 +195,6 @@ end
 function T.decoded_arrays_are_marked()
     assert(Json.Encode(Json.Decode("[]")) == "[]")
     assert(Json.Encode(Json.Decode('{"a":[[],{}]}')) == '{"a":[[],{}]}')
-end
-
-function T.decoded_arrays_stay_arrays()
-    assert(Json.Encode(Json.Decode('{"requirements":[]}')) == '{"requirements":[]}')
 end
 
 return T

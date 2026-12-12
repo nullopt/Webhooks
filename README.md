@@ -9,7 +9,9 @@ It cannot receive anything. It only sends.
 ## Add the dependency
 
 In your plugin's `plugin.json`, ask for the library. The value is the folder name of the library
-in your development folder. Use the Plugin Hub ID once the library has one.
+in your development folder. Use the Plugin Hub ID once the library has one. The plugin is the
+`src/` folder of this repository: a development folder named `webhooks` holds `src/`, or links
+to it.
 
 ```json
 "requiredDependencies": { "webhooks": "webhooks" }
@@ -49,7 +51,9 @@ local sender = webhooks.NewSender({
 })
 ```
 
-Post a table. It is sent as JSON, with the header `Content-Type: application/json`:
+Post a table. It is sent as JSON, with the header `Content-Type: application/json`. If the
+sender's `headers` set their own `Content-Type`, a table post sends both headers, so give such an
+endpoint a sender of its own:
 
 ```lua
 sender:Post("1234/abcd", { content = "Hello" })
@@ -83,7 +87,12 @@ end)
 ```
 
 At most 8 messages wait behind the one being sent. When a ninth comes, the oldest waiting
-message is dropped and its function gets the error `"dropped"`.
+message is dropped and its function gets the error `"dropped"`. The queue is full then, so a
+function told `"dropped"` should not post the same message again from inside itself: each such
+post pushes another message out.
+
+Only `Post`, `Get` and `Reset` are for you to call. Anything else on a sender is the library's
+own.
 
 ## The result
 
@@ -96,7 +105,9 @@ message is dropped and its function gets the error `"dropped"`.
 
 The error names:
 
-- `"network"`: no answer, a timeout, or no answer within 1500 Logic events (30 seconds).
+- `"network"`: no answer within 1500 Logic events (30 seconds), or the client would not make the
+  request, for example because the URL is not from your `urls` or a header value is not a string.
+  The reason is not printed, because it can contain the path.
 - `"rejected"`: the server answered with a status that is not 200 to 299 and not 429.
 - `"rate_limited"`: the server answered 429 three times. The message is sent again twice before
   this is reported.
@@ -129,6 +140,17 @@ local value, err = webhooks.Json.Decode(text)
 when the text is not valid JSON. `Json.Array` marks a list so that an empty one is written as
 `[]` and not `{}`.
 
+`webhooks.Json.null` encodes as `null`:
+
+```lua
+webhooks.Json.Encode({ a = webhooks.Json.null })
+```
+
+`Decode` leaves a `null` out of an object, and keeps it as `false` inside a list, so `[1,null,3]`
+comes back as `{ 1, false, 3 }`.
+
+`webhooks.version` is the library's version, a string such as `"0.1.0"`.
+
 ## What it never does
 
 It never prints or saves a path, URL, header or body. It holds the URL and headers you give
@@ -137,7 +159,7 @@ up. A log line holds the sender's name, the error name and the status, and nothi
 
 ## Running the tests
 
-From the library's folder:
+From the root of the repository:
 
 ```
 lua tests/run.lua

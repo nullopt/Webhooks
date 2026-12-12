@@ -58,6 +58,7 @@ local function onLogic()
 end
 
 function Sender.New(options)
+    options = options or {}
     local name = options.name
     if options.url == nil or type(name) ~= "string" or name == "" then
         error("webhooks.NewSender needs a url and a name", 2)
@@ -71,17 +72,21 @@ function Sender.New(options)
     }, Sender)
 end
 
-local function callDone(entry, result)
-    if entry.onDone then
-        pcall(entry.onDone, result)
-    end
+function Sender:log(message)
+    print("[webhooks] " .. self.name .. ": " .. message)
 end
 
 function Sender:logFailure(why)
-    print("[webhooks] " .. self.name .. ": send failed: " .. why)
+    self:log("send failed: " .. why)
 end
 
-function Sender:settle()
+function Sender:callDone(entry, result)
+    if entry.onDone and not pcall(entry.onDone, result) then
+        self:log("the result function raised an error")
+    end
+end
+
+function Sender:updateWorking()
     local busy = self.current or self.finishing or #self.queue > 0
     if busy and not working[self] then
         local first = next(working) == nil
@@ -104,10 +109,10 @@ function Sender:finish(entry, result)
     end
     -- A callback may send again; that message must queue behind the ones already waiting.
     self.finishing = true
-    self:settle()
-    callDone(entry, result)
+    self:updateWorking()
+    self:callDone(entry, result)
     self.finishing = false
-    self:next()
+    self:sendNext()
 end
 
 -- current is cleared before Cancel, because Cancel may answer at once and that answer must count
@@ -190,7 +195,7 @@ function Sender:tick()
     end
 end
 
-function Sender:next()
+function Sender:sendNext()
     if self.current or self.finishing then
         return
     end
@@ -198,19 +203,18 @@ function Sender:next()
     if entry then
         self:send(entry)
     end
-    self:settle()
+    self:updateWorking()
 end
 
 function Sender:add(entry)
     entry.retries = 0
-    local busy = self.current or self.finishing
-    if busy and #self.queue >= Sender.MAX_WAITING then
+    if #self.queue >= Sender.MAX_WAITING then
         local oldest = table.remove(self.queue, 1)
         self:logFailure("dropped (queue full)")
-        callDone(oldest, { ok = false, status = 0, error = "dropped", body = "" })
+        self:callDone(oldest, { ok = false, status = 0, error = "dropped", body = "" })
     end
     self.queue[#self.queue + 1] = entry
-    self:next()
+    self:sendNext()
 end
 
 function Sender:Post(path, body, onDone)
@@ -230,7 +234,7 @@ function Sender:Reset()
     self.queue = {}
     self.finishing = false
     self:dropCurrent()
-    self:settle()
+    self:updateWorking()
 end
 
 function Sender.StopAll()
