@@ -1,0 +1,9 @@
+{
+    "name": "Webhooks",
+    "version": "0.1.0",
+    "contactEmailAddress": "nullgpt@protonmail.com",
+    "requiredDependencies": {},
+    "optionalDependencies": {},
+    "requiredPermissions": ["httpAccess"],
+    "optionalPermissions": []
+}
