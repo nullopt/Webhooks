@@ -15,6 +15,9 @@ in your development folder. Use the Plugin Hub ID once the library has one.
 "requiredDependencies": { "webhooks": "webhooks" }
 ```
 
+The client gives the library to your plugin as a global named by the key, here `webhooks`.
+There is nothing to `require`.
+
 ## Allow your host
 
 Your own manifest lists the host you send to under `urls`, and asks for `httpAccess`. The
@@ -30,8 +33,6 @@ library asks for `httpAccess` too. The player allows it once.
 Make one sender for each host. `url` is a value from your `urls`. `name` shows in log lines.
 
 ```lua
-local webhooks = require("webhooks")
-
 local sender = webhooks.NewSender({
     url = Plugin.urls.hook,
     name = "my-plugin",
@@ -42,7 +43,7 @@ local sender = webhooks.NewSender({
 
 ```lua
 local sender = webhooks.NewSender({
-    url = Plugin.urls.api,
+    url = Plugin.urls.hook,
     name = "my-plugin",
     headers = { Authorization = "Bearer abc" },
 })
@@ -58,7 +59,7 @@ Post a string. It is sent as it is, with no `Content-Type` unless you pass it in
 
 ```lua
 local sender = webhooks.NewSender({
-    url = Plugin.urls.api,
+    url = Plugin.urls.hook,
     name = "my-plugin",
     headers = { ["Content-Type"] = "text/plain" },
 })
@@ -130,8 +131,9 @@ when the text is not valid JSON. `Json.Array` marks a list so that an empty one 
 
 ## What it never does
 
-It never prints or keeps a path, URL, header or body. A log line holds the sender's name, the
-error name and the status, and nothing else.
+It never prints or saves a path, URL, header or body. It holds them in memory only until the
+request is sent. A log line holds the sender's name, the error name and the status, and nothing
+else.
 
 ## Running the tests
 

@@ -41,18 +41,16 @@ local function retrySeconds(request)
     return math.max(1, math.min(60, seconds or 1))
 end
 
-local function cancel(entry)
-    if entry.request then
-        pcall(entry.request.Cancel, entry.request)
-    end
-end
-
-local function onLogic()
+local function workingSenders()
     local senders = {}
     for sender in pairs(working) do
         senders[#senders + 1] = sender
     end
-    for _, sender in ipairs(senders) do
+    return senders
+end
+
+local function onLogic()
+    for _, sender in ipairs(workingSenders()) do
         if working[sender] then
             pcall(sender.tick, sender)
         end
@@ -83,15 +81,15 @@ function Sender:logFailure(why)
     print("[webhooks] " .. self.name .. ": send failed: " .. why)
 end
 
-function Sender:setCurrent(entry)
-    self.current = entry
-    if entry and not working[self] then
+function Sender:settle()
+    local busy = self.current or self.finishing or #self.queue > 0
+    if busy and not working[self] then
         local first = next(working) == nil
         working[self] = true
         if first then
             Event.Logic.Subscribe(KEY, onLogic)
         end
-    elseif not entry and working[self] then
+    elseif not busy and working[self] then
         working[self] = nil
         if next(working) == nil then
             Event.Logic.Unsubscribe(KEY)
@@ -100,7 +98,7 @@ function Sender:setCurrent(entry)
 end
 
 function Sender:finish(entry, result)
-    self:setCurrent(nil)
+    self.current = nil
     if not result.ok then
         self:logFailure(tostring(result.error) .. " (status " .. tostring(result.status) .. ")")
     end
@@ -111,16 +109,26 @@ function Sender:finish(entry, result)
     self:next()
 end
 
+-- current is cleared before Cancel, because Cancel may answer at once and that answer must count
+-- for nothing.
+function Sender:dropCurrent()
+    local entry = self.current
+    self.current = nil
+    if entry and entry.request then
+        pcall(entry.request.Cancel, entry.request)
+    end
+end
+
 function Sender:abandon(entry)
-    self:setCurrent(nil)
-    cancel(entry)
+    self:dropCurrent()
     self:finish(entry, networkResult())
 end
 
-function Sender:waitOut(entry, request)
+local function waitOut(entry, request)
     entry.retries = entry.retries + 1
     entry.request = nil
     entry.waiting = true
+    -- The first Logic event after the answer only starts the wait; hence the + 1.
     entry.eventsLeft = math.ceil(retrySeconds(request) * EVENTS_PER_SECOND) + 1
 end
 
@@ -130,7 +138,7 @@ function Sender:answered(entry, request)
     end
     local result = resultOf(request)
     if result.error == "rate_limited" and entry.retries < Sender.MAX_RETRIES then
-        self:waitOut(entry, request)
+        waitOut(entry, request)
     else
         self:finish(entry, result)
     end
@@ -158,7 +166,7 @@ end
 function Sender:send(entry)
     entry.waiting = false
     entry.eventsLeft = Sender.GIVE_UP
-    self:setCurrent(entry)
+    self.current = entry
     -- The error is not printed: one raised by HTTPRequest.new could contain the path.
     if not pcall(self.start, self, entry) and self.current == entry then
         self:abandon(entry)
@@ -186,6 +194,7 @@ function Sender:next()
     if entry then
         self:send(entry)
     end
+    self:settle()
 end
 
 function Sender:add(entry)
@@ -214,21 +223,14 @@ function Sender:Get(path, onDone)
 end
 
 function Sender:Reset()
-    local entry = self.current
     self.queue = {}
     self.finishing = false
-    self:setCurrent(nil)
-    if entry then
-        cancel(entry)
-    end
+    self:dropCurrent()
+    self:settle()
 end
 
 function Sender.StopAll()
-    local senders = {}
-    for sender in pairs(working) do
-        senders[#senders + 1] = sender
-    end
-    for _, sender in ipairs(senders) do
+    for _, sender in ipairs(workingSenders()) do
         sender:Reset()
     end
 end

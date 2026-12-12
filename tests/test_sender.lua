@@ -383,10 +383,42 @@ function T.a_request_that_answers_and_then_raises_finishes_once()
         end
         return request
     end
-    printedBy(function()
+    local lines = printedBy(function()
         sender:Post("a/b", "x", function() calls = calls + 1 end)
     end)
-    assert(calls == 1)
+    assert(calls == 1 and #lines == 0)
+end
+
+function T.stop_all_from_inside_a_callback_stops_the_sender_that_is_calling_back()
+    local first, Sender = newSender()
+    local second = Sender.New({ url = Plugin.urls.test, name = "second" })
+    first:Post("a/b", "first", function() Sender.StopAll() end)
+    first:Post("a/b", "second")
+    second:Post("a/b", "other")
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    assert(Mock.requests[2].cancelled and #Mock.requests == 2)
+    assert(not Mock.subscribed("Logic"))
+end
+
+function T.the_library_subscribes_once_for_a_run_of_queued_messages()
+    local sender = newSender()
+    local subscribes = 0
+    local unsubscribes = 0
+    local realSubscribe = Event.Logic.Subscribe
+    local realUnsubscribe = Event.Logic.Unsubscribe
+    Event.Logic.Subscribe = function(...)
+        subscribes = subscribes + 1
+        realSubscribe(...)
+    end
+    Event.Logic.Unsubscribe = function(...)
+        unsubscribes = unsubscribes + 1
+        realUnsubscribe(...)
+    end
+    sender:Post("a/b", "one")
+    sender:Post("a/b", "two")
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    assert(subscribes == 1 and unsubscribes == 1)
 end
 
 return T
