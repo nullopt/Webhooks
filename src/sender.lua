@@ -21,6 +21,7 @@ local function resultOf(request)
     end
     local body = type(request.data) == "string" and request.data or ""
     local result = { ok = code >= 200 and code <= 299, status = code, body = body }
+    -- not sure if it's worth adding more error types for debugging purposes, just left it at this for now
     if code == 429 then
         result.error = "rate_limited"
     elseif not result.ok then
@@ -107,7 +108,7 @@ function Sender:finish(entry, result)
     if not result.ok then
         self:logFailure(tostring(result.error) .. " (status " .. tostring(result.status) .. ")")
     end
-    -- A callback may send again; that message must queue behind the ones already waiting.
+    -- a callback may send again, that message must queue behind the ones already waiting.
     self.finishing = true
     self:updateWorking()
     self:callDone(entry, result)
@@ -115,8 +116,7 @@ function Sender:finish(entry, result)
     self:sendNext()
 end
 
--- current is cleared before Cancel, because Cancel may answer at once and that answer must count
--- for nothing.
+-- current is cleared before Cancel, because Cancel may answer at once and that answer must count for nothing.
 function Sender:dropCurrent()
     local entry = self.current
     self.current = nil
@@ -134,7 +134,7 @@ local function waitOut(entry, request)
     entry.retries = entry.retries + 1
     entry.request = nil
     entry.waiting = true
-    -- The first Logic event after the answer only starts the wait; hence the + 1.
+    -- the first Logic event after the answer only starts the wait, hence the + 1.
     entry.eventsLeft = math.ceil(retrySeconds(request) * EVENTS_PER_SECOND) + 1
 end
 
@@ -152,6 +152,11 @@ end
 
 function Sender:start(entry)
     local started = HTTPRequest.new(self.url, entry.path)
+    if not started then
+        self:logFailure("failed to create request")
+        -- raising makes send give the message up at once: no answer can come.
+        error("failed to create request")
+    end
     entry.request = started
     for key, value in pairs(self.headers) do
         started:AddHeader(key, value)
@@ -173,7 +178,7 @@ function Sender:send(entry)
     entry.waiting = false
     entry.eventsLeft = Sender.GIVE_UP
     self.current = entry
-    -- The error is not printed: one raised by HTTPRequest.new could contain the path.
+    -- the error is not printed: one raised by HTTPRequest.new could contain the path.
     if not pcall(self.start, self, entry) and self.current == entry then
         self:abandon(entry)
     end

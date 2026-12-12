@@ -230,6 +230,23 @@ function T.a_late_answer_to_a_request_that_raised_is_ignored()
     assert(#Mock.requests == 2)
 end
 
+function T.a_request_the_client_does_not_make_is_given_up_at_once()
+    local sender = newSender()
+    local result
+    local realNew = HTTPRequest.new
+    HTTPRequest.new = function()
+        return nil
+    end
+    local lines = printedBy(function()
+        sender:Post("a/b", "first", function(r) result = r end)
+    end)
+    HTTPRequest.new = realNew
+    assert(result and result.error == "network")
+    assert(lines[1] == "[webhooks] test: send failed: failed to create request")
+    sender:Post("a/b", "second")
+    assert(#Mock.requests == 1 and Mock.requests[1].body == "second")
+end
+
 function T.a_429_waits_then_sends_the_same_body_again()
     local sender = newSender()
     local got
