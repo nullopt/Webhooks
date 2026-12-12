@@ -131,8 +131,9 @@ when the text is not valid JSON. `Json.Array` marks a list so that an empty one 
 
 ## What it never does
 
-It never prints or saves a path, URL, header or body. It holds them in memory only until the
-request is sent. A log line holds the sender's name, the error name and the status, and nothing
+It never prints or saves a path, URL, header or body. It holds the URL and headers you give
+`NewSender` for as long as the sender exists, and a message only until it is answered or given
+up. A log line holds the sender's name, the error name and the status, and nothing
 else.
 
 ## Running the tests

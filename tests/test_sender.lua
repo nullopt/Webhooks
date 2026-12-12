@@ -421,4 +421,44 @@ function T.the_library_subscribes_once_for_a_run_of_queued_messages()
     assert(subscribes == 1 and unsubscribes == 1)
 end
 
+function T.stop_all_from_a_callback_of_a_request_that_answered_at_once()
+    local sender, Sender = newSender()
+    local realNew = HTTPRequest.new
+    HTTPRequest.new = function(...)
+        local request = realNew(...)
+        local realPost = request.Post
+        request.Post = function(self, body, callback)
+            realPost(self, body, callback)
+            Mock.answer(self, { status = 204, data = "" })
+        end
+        return request
+    end
+    sender:Post("a/b", "first", function()
+        HTTPRequest.new = realNew
+        sender:Post("a/b", "queued")
+        Sender.StopAll()
+    end)
+    HTTPRequest.new = realNew
+    assert(#Mock.requests == 1)
+    assert(not Mock.subscribed("Logic"))
+end
+
+function T.a_logic_event_inside_a_callback_raises_nothing_and_sending_goes_on()
+    local sender = newSender()
+    local tickRaised
+    local secondDone
+    sender:Post("a/b", "first", function()
+        Mock.fire("Logic", {})
+        tickRaised = not pcall(sender.tick, sender)
+        sender:Post("a/b", "second", function(result)
+            secondDone = result
+        end)
+    end)
+    Mock.answer(Mock.requests[1], { status = 204, data = "" })
+    assert(tickRaised == false)
+    assert(#Mock.requests == 2)
+    Mock.answer(Mock.requests[2], { status = 204, data = "" })
+    assert(secondDone and secondDone.ok == true)
+end
+
 return T

@@ -104,6 +104,7 @@ function Sender:finish(entry, result)
     end
     -- A callback may send again; that message must queue behind the ones already waiting.
     self.finishing = true
+    self:settle()
     callDone(entry, result)
     self.finishing = false
     self:next()
@@ -175,6 +176,9 @@ end
 
 function Sender:tick()
     local entry = self.current
+    if not entry then
+        return
+    end
     entry.eventsLeft = entry.eventsLeft - 1
     if entry.eventsLeft > 0 then
         return
