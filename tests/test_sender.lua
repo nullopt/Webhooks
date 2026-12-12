@@ -151,7 +151,9 @@ end
 
 function T.post_raises_when_the_body_cannot_be_json()
     local sender = newSender()
-    assert(not pcall(sender.Post, sender, "a/b", { 1, x = 2 }))
+    local ok, err = pcall(sender.Post, sender, "a/b", { 1, SECRETKEY = 2 })
+    assert(not ok)
+    assert(not tostring(err):find("SECRETKEY", 1, true))
     assert(#Mock.requests == 0)
 end
 

@@ -141,14 +141,17 @@ local value = webhooks.Json.decode('{"name":"Ada","levels":[1,2,3]}')
 not valid JSON, so call it under `pcall` for text a server sent you:
 
 ```lua
-local ok, value = pcall(webhooks.Json.decode, response.data)
-if not ok then
-    value = nil
-end
+sender:Get("some/path", function(result)
+    local ok, value = pcall(webhooks.Json.decode, result.body)
+    if not ok then
+        value = nil
+    end
+end)
 ```
 
-An empty table encodes as `[]`. A table cannot hold a null, and a decoded `null` is `nil`, so
-`[1,null,3]` comes back with a hole at 2.
+An empty table encodes as `[]`, so a table body can never be an empty object: to post `{}`, post the
+string `"{}"`. The order of the keys in an encoded object is not fixed. A table cannot hold a null,
+and a decoded `null` is `nil`, so `[1,null,3]` comes back with a hole at 2.
 
 Numbers keep 14 significant digits. Send a long ID as a string.
 
