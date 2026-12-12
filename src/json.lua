@@ -1,85 +1,140 @@
 local Json = {}
 
-local ARRAY = {}
-local ARRAY_MT = { __jsonarray = ARRAY }
-Json.null = setmetatable({}, { __tostring = function() return "null" end })
-
 local MAX_DEPTH = 64
+local DEL = 127
+local ARRAY_MARK = {}
+local ARRAY_METATABLE = { __jsonarray = ARRAY_MARK }
+
+local ESCAPES = {
+    ['"'] = '\\"',
+    ["\\"] = "\\\\",
+    ["\n"] = "\\n",
+    ["\r"] = "\\r",
+    ["\t"] = "\\t",
+}
+
+local SIMPLE_ESCAPES = {
+    ['"'] = '"',
+    ["\\"] = "\\",
+    ["/"] = "/",
+    b = "\b",
+    f = "\f",
+    n = "\n",
+    r = "\r",
+    t = "\t",
+}
+
+Json.null = setmetatable({}, {
+    __tostring = function()
+        return "null"
+    end,
+})
 
 function Json.Array(list)
-    return setmetatable(list or {}, ARRAY_MT)
+    return setmetatable(list, ARRAY_METATABLE)
 end
 
-local function isMarked(t)
-    local mt = getmetatable(t)
-    return mt ~= nil and mt.__jsonarray == ARRAY
+local function isMarkedArray(value)
+    local metatable = getmetatable(value)
+    return metatable ~= nil and metatable.__jsonarray == ARRAY_MARK
 end
 
-local ESCAPES = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
-
-local function encodeString(s)
-    return '"' .. s:gsub('[%c"\\]', function(c)
-        if c:byte() == 127 then return nil end      -- DEL passes through
-        return ESCAPES[c] or string.format("\\u%04X", c:byte())
-    end) .. '"'
+local function append(parts, text)
+    parts[#parts + 1] = text
 end
 
-local function encodeNumber(v)
-    if v ~= v or v == math.huge or v == -math.huge then
+local function escapeCharacter(character)
+    local byte = character:byte()
+    if byte == DEL then
+        return nil
+    end
+    return ESCAPES[character] or string.format("\\u%04X", byte)
+end
+
+local function encodeString(text)
+    local escaped = text:gsub('[%c"\\]', escapeCharacter)
+    return '"' .. escaped .. '"'
+end
+
+local function encodeNumber(number)
+    if number ~= number or number == math.huge or number == -math.huge then
         error("json: cannot encode NaN or infinity", 0)
     end
-    if v == math.floor(v) then
-        if v == 0 then return "0" end
-        return string.format("%.0f", v)
+    if number == 0 then
+        return "0"
     end
-    return string.format("%.14g", v)
+    if number == math.floor(number) then
+        return string.format("%.0f", number)
+    end
+    return string.format("%.14g", number)
 end
 
 local encodeValue
 
-local function encodeTable(t, parts, depth)
-    if depth > MAX_DEPTH then error("json: nested too deeply", 0) end
-    if t[1] ~= nil or isMarked(t) then
-        for k in pairs(t) do
-            if type(k) ~= "number" then error("json: table has both array items and key " .. tostring(k), 0) end
+local function encodeArray(list, parts, depth)
+    for key in pairs(list) do
+        if type(key) ~= "number" then
+            error("json: table has both array items and keys", 0)
         end
-        local n = #t
-        parts[#parts + 1] = "["
-        for i = 1, n do
-            if i > 1 then parts[#parts + 1] = "," end
-            encodeValue(t[i], parts, depth + 1)
+    end
+    append(parts, "[")
+    for index = 1, #list do
+        if index > 1 then
+            append(parts, ",")
         end
-        parts[#parts + 1] = "]"
-        return
+        encodeValue(list[index], parts, depth + 1)
     end
-    local keys = {}
-    for k in pairs(t) do
-        if type(k) ~= "string" then error("json: object key must be a string, got " .. type(k), 0) end
-        keys[#keys + 1] = k
-    end
-    table.sort(keys)
-    parts[#parts + 1] = "{"
-    for i, k in ipairs(keys) do
-        if i > 1 then parts[#parts + 1] = "," end
-        parts[#parts + 1] = encodeString(k)
-        parts[#parts + 1] = ":"
-        encodeValue(t[k], parts, depth + 1)
-    end
-    parts[#parts + 1] = "}"
+    append(parts, "]")
 end
 
-encodeValue = function(v, parts, depth)
-    local kind = type(v)
-    if v == Json.null then
-        parts[#parts + 1] = "null"
+local function sortedKeys(object)
+    local keys = {}
+    for key in pairs(object) do
+        if type(key) ~= "string" then
+            error("json: object key must be a string, got " .. type(key), 0)
+        end
+        append(keys, key)
+    end
+    table.sort(keys)
+    return keys
+end
+
+local function encodeObject(object, parts, depth)
+    append(parts, "{")
+    for index, key in ipairs(sortedKeys(object)) do
+        if index > 1 then
+            append(parts, ",")
+        end
+        append(parts, encodeString(key))
+        append(parts, ":")
+        encodeValue(object[key], parts, depth + 1)
+    end
+    append(parts, "}")
+end
+
+local function encodeTable(value, parts, depth)
+    if depth > MAX_DEPTH then
+        error("json: nested too deeply", 0)
+    end
+    if value[1] ~= nil or isMarkedArray(value) then
+        encodeArray(value, parts, depth)
+    else
+        encodeObject(value, parts, depth)
+    end
+end
+
+encodeValue = function(value, parts, depth)
+    local kind = type(value)
+    if value == Json.null then
+        append(parts, "null")
     elseif kind == "string" then
-        parts[#parts + 1] = encodeString(v)
+        append(parts, encodeString(value))
     elseif kind == "number" then
-        parts[#parts + 1] = encodeNumber(v)
+        append(parts, encodeNumber(value))
     elseif kind == "boolean" then
-        parts[#parts + 1] = v and "true" or "false"
+        append(parts, value and "true" or "false")
     elseif kind == "table" then
-        encodeTable(v, parts, depth)
+        encodeTable(value, parts, depth)
     else
         error("json: cannot encode a " .. kind, 0)
     end
@@ -91,155 +146,240 @@ function Json.Encode(value)
     return table.concat(parts)
 end
 
-local function fail(text, pos, what)
-    error(string.format("json: %s at position %d", what, pos), 0)
+local function fail(position, what)
+    error(string.format("json: %s at position %d", what, position), 0)
 end
 
-local function skip(text, pos)
-    return text:find("[^ \t\r\n]", pos) or (#text + 1)
+local function peek(reader)
+    return reader.text:sub(reader.position, reader.position)
 end
 
-local function utf8(cp)
-    if cp < 0x80 then return string.char(cp) end
-    if cp < 0x800 then
-        return string.char(0xC0 + math.floor(cp / 0x40), 0x80 + cp % 0x40)
+local function skipWhitespace(reader)
+    reader.position = reader.text:find("[^ \t\r\n]", reader.position) or (#reader.text + 1)
+end
+
+local function readWord(reader, word)
+    local last = reader.position + #word - 1
+    if reader.text:sub(reader.position, last) ~= word then
+        return false
     end
-    if cp < 0x10000 then
-        return string.char(0xE0 + math.floor(cp / 0x1000), 0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+    reader.position = last + 1
+    return true
+end
+
+local function encodeUtf8(codepoint)
+    if codepoint < 0x80 then
+        return string.char(codepoint)
     end
-    return string.char(0xF0 + math.floor(cp / 0x40000), 0x80 + math.floor(cp / 0x1000) % 0x40,
-        0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
+    local last = 0x80 + codepoint % 0x40
+    if codepoint < 0x800 then
+        return string.char(0xC0 + math.floor(codepoint / 0x40), last)
+    end
+    local middle = 0x80 + math.floor(codepoint / 0x40) % 0x40
+    if codepoint < 0x10000 then
+        return string.char(0xE0 + math.floor(codepoint / 0x1000), middle, last)
+    end
+    local second = 0x80 + math.floor(codepoint / 0x1000) % 0x40
+    return string.char(0xF0 + math.floor(codepoint / 0x40000), second, middle, last)
 end
 
-local SIMPLE = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
-
-local function hex4(text, pos)
-    local h = text:match("^%x%x%x%x", pos)
-    if not h then fail(text, pos, "bad \\u escape") end
-    return tonumber(h, 16)
+local function readHex4(reader, position)
+    local digits = reader.text:match("^%x%x%x%x", position)
+    if not digits then
+        fail(position, "bad \\u escape")
+    end
+    return tonumber(digits, 16)
 end
 
-local function decodeString(text, pos)
-    local out = {}
-    local i = pos + 1
+local function isHighSurrogate(codepoint)
+    return codepoint >= 0xD800 and codepoint <= 0xDBFF
+end
+
+local function isLowSurrogate(codepoint)
+    return codepoint >= 0xDC00 and codepoint <= 0xDFFF
+end
+
+local function readLowSurrogate(reader, high)
+    local position = reader.position
+    if reader.text:sub(position, position + 1) ~= "\\u" then
+        fail(position, "lone surrogate")
+    end
+    local low = readHex4(reader, position + 2)
+    if not isLowSurrogate(low) then
+        fail(position, "bad surrogate pair")
+    end
+    reader.position = position + 6
+    -- Two surrogates, each holding ten bits, stand for one codepoint above 0xFFFF.
+    return 0x10000 + (high - 0xD800) * 0x400 + (low - 0xDC00)
+end
+
+local function decodeUnicodeEscape(reader)
+    local start = reader.position
+    local codepoint = readHex4(reader, start + 2)
+    reader.position = start + 6
+    if isHighSurrogate(codepoint) then
+        codepoint = readLowSurrogate(reader, codepoint)
+    elseif isLowSurrogate(codepoint) then
+        fail(start, "lone surrogate")
+    end
+    return encodeUtf8(codepoint)
+end
+
+local function decodeEscape(reader)
+    local start = reader.position
+    local kind = reader.text:sub(start + 1, start + 1)
+    if kind == "u" then
+        return decodeUnicodeEscape(reader)
+    end
+    local character = SIMPLE_ESCAPES[kind]
+    if not character then
+        fail(start, "bad escape")
+    end
+    reader.position = start + 2
+    return character
+end
+
+local function decodeString(reader)
+    local start = reader.position
+    local pieces = {}
+    reader.position = start + 1
     while true do
-        local j = text:find('["\\%c]', i)
-        if not j then fail(text, pos, "unterminated string") end
-        if j > i then out[#out + 1] = text:sub(i, j - 1) end
-        local c = text:sub(j, j)
-        if c == '"' then
-            return table.concat(out), j + 1
-        elseif c == "\\" then
-            local e = text:sub(j + 1, j + 1)
-            if e == "u" then
-                local cp = hex4(text, j + 2)
-                i = j + 6
-                if cp >= 0xD800 and cp <= 0xDBFF then
-                    if text:sub(i, i + 1) ~= "\\u" then fail(text, i, "lone surrogate") end
-                    local lo = hex4(text, i + 2)
-                    if lo < 0xDC00 or lo > 0xDFFF then fail(text, i, "bad surrogate pair") end
-                    cp = 0x10000 + (cp - 0xD800) * 0x400 + (lo - 0xDC00)
-                    i = i + 6
-                elseif cp >= 0xDC00 and cp <= 0xDFFF then
-                    fail(text, j, "lone surrogate")
-                end
-                out[#out + 1] = utf8(cp)
-            elseif SIMPLE[e] then
-                out[#out + 1] = SIMPLE[e]
-                i = j + 2
-            else
-                fail(text, j, "bad escape")
-            end
-        elseif c:byte() == 127 then
-            out[#out + 1] = c
-            i = j + 1
+        local stop = reader.text:find('["\\%c]', reader.position)
+        if not stop then
+            fail(start, "unterminated string")
+        end
+        append(pieces, reader.text:sub(reader.position, stop - 1))
+        reader.position = stop
+        local character = peek(reader)
+        if character == '"' then
+            reader.position = stop + 1
+            return table.concat(pieces)
+        elseif character == "\\" then
+            append(pieces, decodeEscape(reader))
+        elseif character:byte() == DEL then
+            append(pieces, character)
+            reader.position = stop + 1
         else
-            fail(text, j, "control character in string")
+            fail(stop, "control character in string")
         end
     end
+end
+
+local function decodeNumber(reader)
+    local text = reader.text
+    local start = reader.position
+    local _, last = text:find("^-?%d+", start)
+    if not last then
+        fail(start, "unexpected character")
+    end
+    local _, fractionEnd = text:find("^%.%d+", last + 1)
+    last = fractionEnd or last
+    local _, exponentEnd = text:find("^[eE][+-]?%d+", last + 1)
+    last = exponentEnd or last
+    reader.position = last + 1
+    return tonumber(text:sub(start, last))
 end
 
 local decodeValue
 
-local function decodeArray(text, pos, depth)
+local function readSeparator(reader, closer)
+    skipWhitespace(reader)
+    local character = peek(reader)
+    if character == "," then
+        reader.position = reader.position + 1
+        skipWhitespace(reader)
+        return false
+    elseif character == closer then
+        reader.position = reader.position + 1
+        return true
+    end
+    fail(reader.position, "expected , or " .. closer)
+end
+
+local function decodeArray(reader, depth)
     local list = Json.Array({})
-    local n = 0
-    pos = skip(text, pos + 1)
-    if text:sub(pos, pos) == "]" then return list, pos + 1 end
-    while true do
-        local v
-        v, pos = decodeValue(text, pos, depth + 1)
-        n = n + 1
-        if v == nil then v = false end      -- null keeps its slot
-        list[n] = v
-        pos = skip(text, pos)
-        local c = text:sub(pos, pos)
-        if c == "," then
-            pos = skip(text, pos + 1)
-        elseif c == "]" then
-            return list, pos + 1
-        else
-            fail(text, pos, "expected , or ]")
-        end
+    reader.position = reader.position + 1
+    skipWhitespace(reader)
+    if peek(reader) == "]" then
+        reader.position = reader.position + 1
+        return list
     end
+    repeat
+        local value = decodeValue(reader, depth + 1)
+        if value == nil then
+            -- A nil would leave a hole in the list, so a null is kept as false.
+            value = false
+        end
+        list[#list + 1] = value
+    until readSeparator(reader, "]")
+    return list
 end
 
-local function decodeObject(text, pos, depth)
-    local obj = {}
-    pos = skip(text, pos + 1)
-    if text:sub(pos, pos) == "}" then return obj, pos + 1 end
-    while true do
-        if text:sub(pos, pos) ~= '"' then fail(text, pos, "expected a string key") end
-        local key
-        key, pos = decodeString(text, pos)
-        pos = skip(text, pos)
-        if text:sub(pos, pos) ~= ":" then fail(text, pos, "expected :") end
-        local v
-        v, pos = decodeValue(text, skip(text, pos + 1), depth + 1)
-        obj[key] = v                         -- null (nil) leaves the key out
-        pos = skip(text, pos)
-        local c = text:sub(pos, pos)
-        if c == "," then
-            pos = skip(text, pos + 1)
-        elseif c == "}" then
-            return obj, pos + 1
-        else
-            fail(text, pos, "expected , or }")
-        end
+local function decodeObject(reader, depth)
+    local object = {}
+    reader.position = reader.position + 1
+    skipWhitespace(reader)
+    if peek(reader) == "}" then
+        reader.position = reader.position + 1
+        return object
     end
+    repeat
+        if peek(reader) ~= '"' then
+            fail(reader.position, "expected a string key")
+        end
+        local key = decodeString(reader)
+        skipWhitespace(reader)
+        if peek(reader) ~= ":" then
+            fail(reader.position, "expected :")
+        end
+        reader.position = reader.position + 1
+        skipWhitespace(reader)
+        object[key] = decodeValue(reader, depth + 1)
+    until readSeparator(reader, "}")
+    return object
 end
 
-decodeValue = function(text, pos, depth)
-    if depth > MAX_DEPTH then fail(text, pos, "nested too deeply") end
-    local c = text:sub(pos, pos)
-    if c == "{" then return decodeObject(text, pos, depth)
-    elseif c == "[" then return decodeArray(text, pos, depth)
-    elseif c == '"' then return decodeString(text, pos)
-    elseif text:sub(pos, pos + 3) == "true" then return true, pos + 4
-    elseif text:sub(pos, pos + 4) == "false" then return false, pos + 5
-    elseif text:sub(pos, pos + 3) == "null" then return nil, pos + 4
+decodeValue = function(reader, depth)
+    if depth > MAX_DEPTH then
+        fail(reader.position, "nested too deeply")
     end
-    local _, e = text:find("^-?%d+", pos)
-    if e then
-        local _, e2 = text:find("^%.%d+", e + 1)
-        e = e2 or e
-        local _, e3 = text:find("^[eE][+-]?%d+", e + 1)
-        e = e3 or e
-        return tonumber(text:sub(pos, e)), e + 1
+    local character = peek(reader)
+    if character == "{" then
+        return decodeObject(reader, depth)
+    elseif character == "[" then
+        return decodeArray(reader, depth)
+    elseif character == '"' then
+        return decodeString(reader)
+    elseif readWord(reader, "true") then
+        return true
+    elseif readWord(reader, "false") then
+        return false
+    elseif readWord(reader, "null") then
+        return nil
     end
-    fail(text, pos, "unexpected character")
+    return decodeNumber(reader)
+end
+
+local function decodeDocument(reader)
+    skipWhitespace(reader)
+    local value = decodeValue(reader, 1)
+    skipWhitespace(reader)
+    if reader.position <= #reader.text then
+        fail(reader.position, "unexpected text after the value")
+    end
+    return value
 end
 
 function Json.Decode(text)
-    if type(text) ~= "string" then return nil, "json: no text to decode" end
-    local ok, v, pos = pcall(function()
-        local value, p = decodeValue(text, skip(text, 1), 1)
-        p = skip(text, p)
-        if p <= #text then fail(text, p, "unexpected text after the value") end
-        return value, p
-    end)
-    if not ok then return nil, tostring(v) end
-    return v
+    if type(text) ~= "string" then
+        return nil, "json: no text to decode"
+    end
+    local reader = { text = text, position = 1 }
+    local ok, value = pcall(decodeDocument, reader)
+    if not ok then
+        return nil, tostring(value)
+    end
+    return value
 end
 
 return Json

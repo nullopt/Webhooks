@@ -126,6 +126,13 @@ function T.encode_marked_array_with_items_and_escaped_keys()
     assert(Json.Encode({ ["a\nb"] = Json.Array({}) }) == '{"a\\nb":[]}')
 end
 
+function T.encode_error_for_mixed_table_does_not_hold_the_key()
+    local ok, err = pcall(Json.Encode, { 1, SECRETKEY = 2 })
+    assert(not ok)
+    assert(not err:find("SECRETKEY", 1, true))
+    assert(err == "json: table has both array items and keys")
+end
+
 function T.decode_reports_where_it_failed()
     local value, err = Json.Decode('{"a":')
     assert(value == nil and type(err) == "string" and err ~= "")
