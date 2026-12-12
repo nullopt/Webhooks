@@ -33,8 +33,8 @@ local function retrySeconds(request)
     local header = (request.header or ""):lower()
     local seconds = tonumber(header:match("retry%-after:%s*([%d%.]+)"))
     if not seconds then
-        local body = Json.Decode(request.data)
-        if type(body) == "table" then
+        local decoded, body = pcall(Json.decode, request.data)
+        if decoded and type(body) == "table" then
             seconds = tonumber(body.retry_after)
         end
     end
@@ -220,7 +220,7 @@ end
 function Sender:Post(path, body, onDone)
     local entry = { method = "POST", path = path, body = body, onDone = onDone }
     if type(body) == "table" then
-        entry.body = Json.Encode(body)
+        entry.body = Json.encode(body)
         entry.isJson = true
     end
     self:add(entry)

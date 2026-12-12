@@ -129,25 +129,28 @@ end
 
 ## JSON
 
-`webhooks.Json` is the encoder and decoder the library uses.
+`webhooks.Json` is [rxi/json.lua](https://github.com/rxi/json.lua), MIT licence, unchanged. Its
+licence is at the top of `src/json.lua`.
 
 ```lua
-local text = webhooks.Json.Encode({ name = "Ada", levels = webhooks.Json.Array({ 1, 2, 3 }) })
-local value, err = webhooks.Json.Decode(text)
+local text = webhooks.Json.encode({ name = "Ada", levels = { 1, 2, 3 } })
+local value = webhooks.Json.decode('{"name":"Ada","levels":[1,2,3]}')
 ```
 
-`Encode` raises an error when the value has no JSON form. `Decode` returns `nil` and a message
-when the text is not valid JSON. `Json.Array` marks a list so that an empty one is written as
-`[]` and not `{}`.
-
-`webhooks.Json.null` encodes as `null`:
+`encode` raises an error when the value has no JSON form. `decode` raises an error when the text is
+not valid JSON, so call it under `pcall` for text a server sent you:
 
 ```lua
-webhooks.Json.Encode({ a = webhooks.Json.null })
+local ok, value = pcall(webhooks.Json.decode, response.data)
+if not ok then
+    value = nil
+end
 ```
 
-`Decode` leaves a `null` out of an object, and keeps it as `false` inside a list, so `[1,null,3]`
-comes back as `{ 1, false, 3 }`.
+An empty table encodes as `[]`. A table cannot hold a null, and a decoded `null` is `nil`, so
+`[1,null,3]` comes back with a hole at 2.
+
+Numbers keep 14 significant digits. Send a long ID as a string.
 
 `webhooks.version` is the library's version, a string such as `"0.1.0"`.
 

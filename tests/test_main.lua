@@ -4,7 +4,7 @@ local function readManifest()
     local file = assert(io.open("src/plugin.json", "rb"))
     local text = file:read("*a")
     file:close()
-    return require("json").Decode(text)
+    return require("json").decode(text)
 end
 
 function T.main_returns_the_library()

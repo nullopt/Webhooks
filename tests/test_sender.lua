@@ -31,11 +31,11 @@ local function fireLogic(times)
 end
 
 local function titleOf(request)
-    return Json.Decode(request.body).embeds[1].title
+    return Json.decode(request.body).embeds[1].title
 end
 
 local function embed(title)
-    return { embeds = Json.Array({ { title = title } }) }
+    return { embeds = { { title = title } } }
 end
 
 function T.a_table_body_is_sent_as_json()
@@ -241,6 +241,16 @@ function T.a_429_waits_then_sends_the_same_body_again()
     assert(Mock.requests[2].body == Mock.requests[1].body)
     Mock.answer(Mock.requests[2], { status = 204, data = "" })
     assert(got.ok)
+end
+
+function T.a_429_whose_body_is_not_json_waits_one_second()
+    local sender = newSender()
+    sender:Post("a/b", "x")
+    Mock.answer(Mock.requests[1], { status = 429, data = "<html>slow down</html>" })
+    fireLogic(50)
+    assert(#Mock.requests == 1)
+    fireLogic(1)
+    assert(#Mock.requests == 2)
 end
 
 function T.a_429_reads_the_retry_after_header_before_the_body()
