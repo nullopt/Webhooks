@@ -714,4 +714,109 @@ function T.messages_posted_before_a_logic_event_are_sent_in_order()
     assert(#Mock.requests == 3 and Mock.requests[3].body == "third")
 end
 
+function T.a_result_function_that_posts_again_after_a_refused_request_is_tried_once_for_each_logic_event()
+    local sender = newSender()
+    local attempts = 0
+    HTTPRequest.new = function()
+        attempts = attempts + 1
+        return nil
+    end
+    local function again(result)
+        -- the limit of 20 keeps a failing run short.
+        if not result.ok and attempts < 20 then
+            sender:Post("a/b", "x", again)
+        end
+    end
+    printedBy(function()
+        sender:Post("a/b", "x", again)
+        fireLogic(1)
+        assert(attempts == 1, "attempts after one Logic event: " .. attempts)
+        fireLogic(4)
+    end)
+    assert(attempts == 5)
+    assert(Mock.subscribed("Logic"))
+end
+
+function T.queued_messages_the_client_refuses_fail_one_for_each_logic_event()
+    local sender = newSender()
+    local results = {}
+    HTTPRequest.new = function(_, path)
+        error("refused " .. path)
+    end
+    local lines = printedBy(function()
+        for i = 1, 3 do
+            sender:Post("a/b", "message " .. i, function(r) results[#results + 1] = r end)
+        end
+        fireLogic(1)
+        assert(#results == 1, "results after one Logic event: " .. #results)
+        fireLogic(1)
+        assert(#results == 2)
+        assert(Mock.subscribed("Logic"))
+        fireLogic(1)
+    end)
+    assert(#results == 3)
+    for _, result in ipairs(results) do
+        assert(result.ok == false and result.error == "network" and result.status == 0)
+    end
+    assert(#lines == 3)
+    assert(not Mock.subscribed("Logic"))
+end
+
+function T.a_429_whose_second_try_the_client_refuses_ends_as_network_and_leaves_nothing_working()
+    local sender = newSender()
+    local got
+    printedBy(function()
+        sender:Post("a/b", "x", function(r) got = r end)
+        fireLogic(1)
+        Mock.answer(Mock.requests[1], { status = 429, data = "", header = "Retry-After: 1\r\n" })
+        HTTPRequest.new = function() return nil end
+        fireLogic(51)
+    end)
+    assert(got and got.ok == false and got.error == "network")
+    assert(#Mock.requests == 1)
+    assert(not Mock.subscribed("Logic"))
+end
+
+function T.reset_from_the_result_function_of_a_refused_request_sends_nothing_more()
+    local sender = newSender()
+    local secondCalled = false
+    local realNew = HTTPRequest.new
+    HTTPRequest.new = function() return nil end
+    printedBy(function()
+        sender:Post("a/b", "first", function() sender:Reset() end)
+        sender:Post("a/b", "second", function() secondCalled = true end)
+        fireLogic(1)
+    end)
+    HTTPRequest.new = realNew
+    assert(not Mock.subscribed("Logic"))
+    fireLogic(5)
+    assert(#Mock.requests == 0 and not secondCalled)
+end
+
+function T.a_refused_message_after_an_answered_one_is_tried_once_for_each_logic_event()
+    local sender = newSender()
+    local attempts = 0
+    local firstDone = false
+    local function again(result)
+        -- the limit of 20 keeps a failing run short.
+        if not result.ok and attempts < 20 then
+            sender:Post("a/b", "second", again)
+        end
+    end
+    printedBy(function()
+        sender:Post("a/b", "first", function() firstDone = true end)
+        sender:Post("a/b", "second", again)
+        fireLogic(1)
+        HTTPRequest.new = function()
+            attempts = attempts + 1
+            return nil
+        end
+        answer(Mock.requests[1], { status = 204, data = "" })
+        assert(firstDone and attempts == 1, "attempts in the answering Logic event: " .. attempts)
+        fireLogic(3)
+    end)
+    assert(attempts == 4)
+    assert(#Mock.requests == 1)
+end
+
 return T

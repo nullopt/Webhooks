@@ -102,12 +102,16 @@ function Sender:updateWorking()
     end
 end
 
-function Sender:finish(entry, result)
+function Sender:conclude(entry, result)
     self.current = nil
     if not result.ok then
         self:logFailure(tostring(result.error) .. " (status " .. tostring(result.status) .. ")")
     end
     self:callDone(entry, result)
+end
+
+function Sender:finish(entry, result)
+    self:conclude(entry, result)
     self:sendNext()
 end
 
@@ -188,7 +192,11 @@ function Sender:send(entry)
     self.current = entry
     -- the error is not printed: one raised by HTTPRequest.new could contain the path.
     if not pcall(self.start, self, entry) and self.current == entry and not entry.result then
-        self:abandon(entry)
+        -- the next message waits for the next Logic event: a result function that posts again
+        -- after this failure would otherwise be tried again and again inside one Logic event.
+        self:dropCurrent()
+        self:conclude(entry, networkResult())
+        self:updateWorking()
     end
 end
 
