@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lua ${{ matrix.lua }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lua: ["5.1", "5.4"]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Lua ${{ matrix.lua }}
+        run: sudo apt-get update && sudo apt-get install -y lua${{ matrix.lua }}
+      - name: Run the tests
+        run: lua${{ matrix.lua }} tests/run.lua
