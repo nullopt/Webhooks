@@ -176,6 +176,9 @@ own.
 The client will not make a request when, for example, the URL is not from your `urls` or a header
 value is not a string. The reason is not printed, because it can contain the path.
 
+A request refused for one of these reasons is refused every time. Posting it again from its
+result function only repeats the failure, once for each Logic event.
+
 ### Limits
 
 | Limit | Value |
@@ -198,6 +201,8 @@ You can skip this part until you need it.
 - The library starts every request on one of the game's Logic events.
 - It never starts one at the moment you call `Post` or `Get`.
 - It never starts one inside a request's callback, its own or yours.
+- It starts at most one request for each sender on each Logic event. When the client will not make
+  a request, the next message waits for the next Logic event.
 - A message posted to a sender with nothing to send goes out on the next Logic event, within
   about 20 ms.
 - The library calls your result function on the next Logic event after the answer.
