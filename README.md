@@ -7,7 +7,8 @@ A library that sends GET and POST requests for your plugin.
 - It sends one request at a time for each sender, and queues the rest.
 - When the server answers 429 (too many requests), it waits and sends the request again.
 - When a request gets no answer, it gives up on it.
-- It only sends. It cannot receive anything.
+- Your plugin always makes the first move. You get the answer to every request you send, but the
+  library cannot listen for incoming requests. Another service cannot call your plugin.
 
 ## Quick example
 
