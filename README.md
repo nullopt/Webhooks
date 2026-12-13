@@ -150,7 +150,7 @@ end
 | `sender:Get(path, onDone)` | Queues a GET. `onDone` is optional. |
 | `sender:Reset()` | Forgets the queue and cancels the request in flight. |
 | `webhooks.Json` | The JSON library. See [JSON](#json). |
-| `webhooks.version` | The library's version, a string such as `"0.1.0"`. |
+| `webhooks.version` | The library's version, a string such as `"0.1.1"`. |
 
 Only `Post`, `Get` and `Reset` are for you to call. Anything else on a sender is the library's
 own.

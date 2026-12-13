@@ -6,7 +6,7 @@ function PluginShutdown()
 end
 
 return {
-    version = "0.1.0",
+    version = "0.1.1",
     Json = Json,
     NewSender = Sender.New,
 }
