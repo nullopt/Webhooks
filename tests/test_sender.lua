@@ -793,4 +793,30 @@ function T.reset_from_the_result_function_of_a_refused_request_sends_nothing_mor
     assert(#Mock.requests == 0 and not secondCalled)
 end
 
+function T.a_refused_message_after_an_answered_one_is_tried_once_for_each_logic_event()
+    local sender = newSender()
+    local attempts = 0
+    local firstDone = false
+    local function again(result)
+        -- the limit of 20 keeps a failing run short.
+        if not result.ok and attempts < 20 then
+            sender:Post("a/b", "second", again)
+        end
+    end
+    printedBy(function()
+        sender:Post("a/b", "first", function() firstDone = true end)
+        sender:Post("a/b", "second", again)
+        fireLogic(1)
+        HTTPRequest.new = function()
+            attempts = attempts + 1
+            return nil
+        end
+        answer(Mock.requests[1], { status = 204, data = "" })
+        assert(firstDone and attempts == 1, "attempts in the answering Logic event: " .. attempts)
+        fireLogic(3)
+    end)
+    assert(attempts == 4)
+    assert(#Mock.requests == 1)
+end
+
 return T

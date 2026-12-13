@@ -176,7 +176,7 @@ own.
 The client will not make a request when, for example, the URL is not from your `urls` or a header
 value is not a string. The reason is not printed, because it can contain the path.
 
-A request refused for one of these reasons is refused every time. Posting it again from its
+A request refused for either of these reasons is refused every time. Posting it again from its
 result function only repeats the failure, once for each Logic event.
 
 ### Limits
