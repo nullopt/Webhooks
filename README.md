@@ -1,5 +1,7 @@
 # Webhooks
 
+[![CI](https://github.com/nullopt/Webhooks/actions/workflows/ci.yml/badge.svg)](https://github.com/nullopt/Webhooks/actions/workflows/ci.yml)
+
 Webhooks sends GET and POST requests for your plugin. It sends one request at a time for each
 sender and keeps a short queue behind it. When the server answers 429 (too many requests), it
 waits and sends the request again. When a request gets no answer, it gives up on it.
