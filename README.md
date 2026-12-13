@@ -88,15 +88,17 @@ sender:Post("1234/abcd", { content = "Hello" }, function(result)
 end)
 ```
 
-The library calls the function on the game's next Logic event after the answer, within
-about 20 ms, never inside the request's callback. The library never starts a request inside one
-of its own requests' callbacks. A `Post` or `Get` you make from inside your own `HTTPRequest`
-callback can start its request there, so make it from a Logic event instead.
+The library starts every request on one of the game's Logic events: never at the moment you call
+`Post` or `Get`, and never inside a request's callback, its own or yours. A message posted to a
+sender with nothing to send goes out on the next Logic event, within about 20 ms. The library
+calls the function on the next Logic event after the answer.
 
-At most 8 messages wait behind the one being sent. When a ninth comes, the oldest waiting
-message is dropped and its function gets the error `"dropped"`. The queue is full, so a
-function told `"dropped"` should not post the same message again from inside itself: that post
-goes in, and the queue ends up past its limit.
+At most 8 messages wait to be sent. When a ninth comes, the oldest waiting message is dropped
+and its function gets the error `"dropped"`, at once, inside the `Post` or `Get` that caused
+the drop. A message waits until the next Logic event even when nothing is being sent, so nine
+calls with no Logic event between them drop the first. A function told `"dropped"` should not
+post the same message again from inside itself: the queue is full, so that post goes in and
+the queue ends up past its limit.
 
 Only `Post`, `Get` and `Reset` are for you to call. Anything else on a sender is the library's
 own.

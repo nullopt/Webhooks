@@ -69,7 +69,6 @@ function Sender.New(options)
         name = name,
         headers = options.headers or {},
         queue = {},
-        finishing = false,
     }, Sender)
 end
 
@@ -88,7 +87,7 @@ function Sender:callDone(entry, result)
 end
 
 function Sender:updateWorking()
-    local busy = self.current or self.finishing or #self.queue > 0
+    local busy = self.current or #self.queue > 0
     if busy and not working[self] then
         local first = next(working) == nil
         working[self] = true
@@ -108,11 +107,7 @@ function Sender:finish(entry, result)
     if not result.ok then
         self:logFailure(tostring(result.error) .. " (status " .. tostring(result.status) .. ")")
     end
-    -- a callback may send again, that message must queue behind the ones already waiting.
-    self.finishing = true
-    self:updateWorking()
     self:callDone(entry, result)
-    self.finishing = false
     self:sendNext()
 end
 
@@ -200,6 +195,7 @@ end
 function Sender:tick()
     local entry = self.current
     if not entry then
+        self:sendNext()
         return
     end
     if entry.result then
@@ -218,7 +214,7 @@ function Sender:tick()
 end
 
 function Sender:sendNext()
-    if self.current or self.finishing then
+    if self.current then
         return
     end
     local entry = table.remove(self.queue, 1)
@@ -236,7 +232,9 @@ function Sender:add(entry)
         self:callDone(oldest, { ok = false, status = 0, error = "dropped", body = "" })
     end
     self.queue[#self.queue + 1] = entry
-    self:sendNext()
+    -- only queues: the caller may be inside a request's callback.
+    -- tick starts it on the next Logic event.
+    self:updateWorking()
 end
 
 function Sender:Post(path, body, onDone)
@@ -254,7 +252,6 @@ end
 
 function Sender:Reset()
     self.queue = {}
-    self.finishing = false
     self:dropCurrent()
     self:updateWorking()
 end

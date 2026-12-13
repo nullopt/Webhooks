@@ -32,6 +32,7 @@ function T.shutdown_stops_every_sender()
     local Webhooks = dofile("src/main.lua")
     local sender = Webhooks.NewSender({ url = Plugin.urls.test, name = "test" })
     sender:Post("a/b", "x")
+    Mock.fire("Logic", {})
     PluginShutdown()
     assert(Mock.requests[1].cancelled and not Mock.subscribed("Logic"))
 end
