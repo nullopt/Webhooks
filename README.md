@@ -4,7 +4,7 @@
 
 A library that sends GET and POST requests for your plugin.
 
-- It sends one request at a time for each sender, and queues the rest.
+- It sends one request at a time for each request handler, and queues the rest.
 - When the server answers 429 (too many requests), it waits and sends the request again.
 - When a request gets no answer, it gives up on it.
 - Your plugin always makes the first move. You get the answer to every request you send, but the
@@ -23,19 +23,19 @@ In your `plugin.json`:
 In your plugin:
 
 ```lua
-local sender = RequestHandler.NewSender({
+local requestHandler = RequestHandler.New({
     url = Plugin.urls.hook,
     name = "my-plugin",
 })
 
-sender:Post("1234/abcd", { content = "Hello" }, function(result)
+requestHandler:Post("1234/abcd", { content = "Hello" }, function(result)
     if not result.ok then
         print("send failed: " .. result.error)
     end
 end)
 
 function PluginShutdown()
-    sender:Reset()
+    requestHandler:Reset()
 end
 ```
 
@@ -67,12 +67,12 @@ There is nothing to `require`. The client gives the library to your plugin as th
 
 ## Use
 
-### 1. Make a sender
+### 1. Make a request handler
 
-Make one sender for each host.
+Make one request handler for each host.
 
 ```lua
-local sender = RequestHandler.NewSender({
+local requestHandler = RequestHandler.New({
     url = Plugin.urls.hook,
     name = "my-plugin",
 })
@@ -81,13 +81,13 @@ local sender = RequestHandler.NewSender({
 | Option | Needed | Meaning |
 |---|---|---|
 | `url` | Yes | A value from your `urls`. |
-| `name` | Yes | A name for this sender. It shows in log lines. |
+| `name` | Yes | A name for this request handler. It shows in log lines. |
 | `headers` | No | Headers added to every request. |
 
 With headers:
 
 ```lua
-local sender = RequestHandler.NewSender({
+local requestHandler = RequestHandler.New({
     url = Plugin.urls.hook,
     name = "my-plugin",
     headers = { Authorization = "Bearer abc" },
@@ -96,24 +96,25 @@ local sender = RequestHandler.NewSender({
 
 ### 2. Send
 
-The first argument is the path: the part of the address that comes after the sender's `url`.
+The first argument is the path: the part of the address that comes after the request
+handler's `url`.
 
 Post a table. It is sent as JSON:
 
 ```lua
-sender:Post("1234/abcd", { content = "Hello" })
+requestHandler:Post("1234/abcd", { content = "Hello" })
 ```
 
 Post a string. It is sent as it is:
 
 ```lua
-sender:Post("log", "player died")
+requestHandler:Post("log", "player died")
 ```
 
 Get:
 
 ```lua
-sender:Get("status")
+requestHandler:Get("status")
 ```
 
 ### 3. Read the result
@@ -121,7 +122,7 @@ sender:Get("status")
 Each call takes an optional last argument: a function that receives the result.
 
 ```lua
-sender:Post("1234/abcd", { content = "Hello" }, function(result)
+requestHandler:Post("1234/abcd", { content = "Hello" }, function(result)
     if not result.ok then
         print("send failed: " .. result.error)
     end
@@ -135,7 +136,7 @@ No result function is called.
 
 ```lua
 function PluginShutdown()
-    sender:Reset()
+    requestHandler:Reset()
 end
 ```
 
@@ -145,15 +146,15 @@ end
 
 | Call | What it does |
 |---|---|
-| `RequestHandler.NewSender(options)` | Makes a sender. |
-| `sender:Post(path, body, onDone)` | Queues a POST. `body` is a table or a string. `onDone` is optional. |
-| `sender:Get(path, onDone)` | Queues a GET. `onDone` is optional. |
-| `sender:Reset()` | Forgets the queue and cancels the request in flight. |
+| `RequestHandler.New(options)` | Makes a request handler. |
+| `requestHandler:Post(path, body, onDone)` | Queues a POST. `body` is a table or a string. `onDone` is optional. |
+| `requestHandler:Get(path, onDone)` | Queues a GET. `onDone` is optional. |
+| `requestHandler:Reset()` | Forgets the queue and cancels the request in flight. |
 | `RequestHandler.Json` | The JSON library. See [JSON](#json). |
 | `RequestHandler.version` | The library's version, a string such as `"0.1.1"`. |
 
-Only `Post`, `Get` and `Reset` are for you to call. Anything else on a sender is the library's
-own.
+Only `Post`, `Get` and `Reset` are for you to call. Anything else on a request handler is the
+library's own.
 
 ### The result
 
@@ -183,8 +184,8 @@ result function only repeats the failure, once for each Logic event.
 
 | Limit | Value |
 |---|---|
-| Requests in flight | 1 for each sender. |
-| Messages waiting | 8 for each sender. |
+| Requests in flight | 1 for each request handler. |
+| Messages waiting | 8 for each request handler. |
 | Time to wait for an answer | 1500 Logic events (30 seconds). |
 | Tries after a 429 | 3: the first, then the message is sent again twice. |
 | Wait after a 429 | Never less than 1 second or more than 60. |
@@ -201,10 +202,10 @@ You can skip this part until you need it.
 - The library starts every request on one of the game's Logic events.
 - It never starts one at the moment you call `Post` or `Get`.
 - It never starts one inside a request's callback, its own or yours.
-- It starts at most one request for each sender on each Logic event. When the client will not make
-  a request, the next message waits for the next Logic event.
-- A message posted to a sender with nothing to send goes out on the next Logic event, within
-  about 20 ms.
+- It starts at most one request for each request handler on each Logic event. When the client will
+  not make a request, the next message waits for the next Logic event.
+- A message posted to a request handler with nothing to send goes out on the next Logic event,
+  within about 20 ms.
 - The library calls your result function on the next Logic event after the answer.
 
 ### When the queue is full
@@ -223,16 +224,16 @@ You can skip this part until you need it.
 - A string is sent with no `Content-Type`, unless you pass one in `headers`:
 
   ```lua
-  local sender = RequestHandler.NewSender({
+  local requestHandler = RequestHandler.New({
       url = Plugin.urls.hook,
       name = "my-plugin",
       headers = { ["Content-Type"] = "text/plain" },
   })
-  sender:Post("log", "player died")
+  requestHandler:Post("log", "player died")
   ```
 
-- If the sender's `headers` set their own `Content-Type`, a table post sends both headers. Give
-  such an endpoint a sender of its own.
+- If the request handler's `headers` set their own `Content-Type`, a table post sends both
+  headers. Give such an endpoint a request handler of its own.
 
 ### JSON
 
@@ -248,7 +249,7 @@ local value = RequestHandler.Json.decode('{"name":"Ada","levels":[1,2,3]}')
 is not valid JSON, so call it under `pcall` for text a server sent you:
 
 ```lua
-sender:Get("some/path", function(result)
+requestHandler:Get("some/path", function(result)
     local ok, value = pcall(RequestHandler.Json.decode, result.body)
     if not ok then
         value = nil
@@ -268,9 +269,10 @@ Things to know:
 ### What it keeps and logs
 
 - It never prints or saves a path, URL, header or body.
-- It holds the URL and headers you give `NewSender` for as long as the sender exists.
+- It holds the URL and headers you give `RequestHandler.New` for as long as the request
+  handler exists.
 - It holds a message only until it is answered or given up.
-- It logs two things, each with the sender's name:
+- It logs two things, each with the request handler's name:
   - a failed send, with the error name and the status;
   - a result function that raised an error, with no detail.
 

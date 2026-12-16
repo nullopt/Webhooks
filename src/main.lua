@@ -1,12 +1,12 @@
 local Json = require("json")
-local Sender = require("sender")
+local RequestHandler = require("requesthandler")
 
 function PluginShutdown()
-    Sender.StopAll()
+    RequestHandler.StopAll()
 end
 
 return {
     version = "0.1.1",
     Json = Json,
-    NewSender = Sender.New,
+    New = RequestHandler.New,
 }

@@ -1,7 +1,7 @@
 package.path = "src/?.lua;tests/?.lua;" .. package.path
 
-local FILES = { "test_json", "test_main", "test_sender" }
-local LIBRARY_MODULES = { "json", "sender" }
+local FILES = { "test_json", "test_main", "test_requesthandler" }
+local LIBRARY_MODULES = { "json", "requesthandler" }
 local passed = 0
 local failed = 0
 

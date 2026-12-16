@@ -1,10 +1,10 @@
 local Json = require("json")
 
-local Sender = {}
-Sender.__index = Sender
-Sender.MAX_WAITING = 8
-Sender.GIVE_UP = 1500
-Sender.MAX_RETRIES = 2
+local RequestHandler = {}
+RequestHandler.__index = RequestHandler
+RequestHandler.MAX_WAITING = 8
+RequestHandler.GIVE_UP = 1500
+RequestHandler.MAX_RETRIES = 2
 
 local KEY = "RequestHandler"
 local EVENTS_PER_SECOND = 50
@@ -42,51 +42,51 @@ local function retrySeconds(request)
     return math.max(1, math.min(60, seconds or 1))
 end
 
-local function workingSenders()
-    local senders = {}
-    for sender in pairs(working) do
-        senders[#senders + 1] = sender
+local function workingRequestHandlers()
+    local requestHandlers = {}
+    for requestHandler in pairs(working) do
+        requestHandlers[#requestHandlers + 1] = requestHandler
     end
-    return senders
+    return requestHandlers
 end
 
 local function onLogic()
-    for _, sender in ipairs(workingSenders()) do
-        if working[sender] then
-            pcall(sender.tick, sender)
+    for _, requestHandler in ipairs(workingRequestHandlers()) do
+        if working[requestHandler] then
+            pcall(requestHandler.tick, requestHandler)
         end
     end
 end
 
-function Sender.New(options)
+function RequestHandler.New(options)
     options = options or {}
     local name = options.name
     if options.url == nil or type(name) ~= "string" or name == "" then
-        error("RequestHandler.NewSender needs a url and a name", 2)
+        error("RequestHandler.New needs a url and a name", 2)
     end
     return setmetatable({
         url = options.url,
         name = name,
         headers = options.headers or {},
         queue = {},
-    }, Sender)
+    }, RequestHandler)
 end
 
-function Sender:log(message)
+function RequestHandler:log(message)
     print("[RequestHandler] " .. self.name .. ": " .. message)
 end
 
-function Sender:logFailure(why)
+function RequestHandler:logFailure(why)
     self:log("send failed: " .. why)
 end
 
-function Sender:callDone(entry, result)
+function RequestHandler:callDone(entry, result)
     if entry.onDone and not pcall(entry.onDone, result) then
         self:log("the result function raised an error")
     end
 end
 
-function Sender:updateWorking()
+function RequestHandler:updateWorking()
     local busy = self.current or #self.queue > 0
     if busy and not working[self] then
         local first = next(working) == nil
@@ -102,7 +102,7 @@ function Sender:updateWorking()
     end
 end
 
-function Sender:conclude(entry, result)
+function RequestHandler:conclude(entry, result)
     self.current = nil
     if not result.ok then
         self:logFailure(tostring(result.error) .. " (status " .. tostring(result.status) .. ")")
@@ -110,13 +110,13 @@ function Sender:conclude(entry, result)
     self:callDone(entry, result)
 end
 
-function Sender:finish(entry, result)
+function RequestHandler:finish(entry, result)
     self:conclude(entry, result)
     self:sendNext()
 end
 
 -- current is cleared before Cancel, because Cancel may answer at once and that answer must count for nothing.
-function Sender:dropCurrent()
+function RequestHandler:dropCurrent()
     local entry = self.current
     self.current = nil
     if entry and entry.request then
@@ -124,7 +124,7 @@ function Sender:dropCurrent()
     end
 end
 
-function Sender:abandon(entry)
+function RequestHandler:abandon(entry)
     self:dropCurrent()
     self:finish(entry, networkResult())
 end
@@ -145,24 +145,24 @@ end
 
 -- the game's callback only records the answer: a request started or a caller's function run
 -- inside it is reported to crash the client on some computers. the next Logic event acts on it.
-function Sender:answered(entry, request)
+function RequestHandler:answered(entry, request)
     if self.current ~= entry or entry.request ~= request then
         return
     end
     record(entry, request)
 end
 
-function Sender:handleAnswer(entry)
+function RequestHandler:handleAnswer(entry)
     local result = entry.result
     entry.result = nil
-    if result.error == "rate_limited" and entry.retries < Sender.MAX_RETRIES then
+    if result.error == "rate_limited" and entry.retries < RequestHandler.MAX_RETRIES then
         waitOut(entry)
     else
         self:finish(entry, result)
     end
 end
 
-function Sender:start(entry)
+function RequestHandler:start(entry)
     local started = HTTPRequest.new(self.url, entry.path)
     if not started then
         self:logFailure("failed to create request")
@@ -186,9 +186,9 @@ function Sender:start(entry)
     end
 end
 
-function Sender:send(entry)
+function RequestHandler:send(entry)
     entry.waiting = false
-    entry.eventsLeft = Sender.GIVE_UP
+    entry.eventsLeft = RequestHandler.GIVE_UP
     self.current = entry
     -- the error is not printed: one raised by HTTPRequest.new could contain the path.
     if not pcall(self.start, self, entry) and self.current == entry and not entry.result then
@@ -200,7 +200,7 @@ function Sender:send(entry)
     end
 end
 
-function Sender:tick()
+function RequestHandler:tick()
     local entry = self.current
     if not entry then
         self:sendNext()
@@ -221,7 +221,7 @@ function Sender:tick()
     end
 end
 
-function Sender:sendNext()
+function RequestHandler:sendNext()
     if self.current then
         return
     end
@@ -232,9 +232,9 @@ function Sender:sendNext()
     self:updateWorking()
 end
 
-function Sender:add(entry)
+function RequestHandler:add(entry)
     entry.retries = 0
-    if #self.queue >= Sender.MAX_WAITING then
+    if #self.queue >= RequestHandler.MAX_WAITING then
         local oldest = table.remove(self.queue, 1)
         self:logFailure("dropped (queue full)")
         self:callDone(oldest, { ok = false, status = 0, error = "dropped", body = "" })
@@ -245,7 +245,7 @@ function Sender:add(entry)
     self:updateWorking()
 end
 
-function Sender:Post(path, body, onDone)
+function RequestHandler:Post(path, body, onDone)
     local entry = { method = "POST", path = path, body = body, onDone = onDone }
     if type(body) == "table" then
         entry.body = Json.encode(body)
@@ -254,20 +254,20 @@ function Sender:Post(path, body, onDone)
     self:add(entry)
 end
 
-function Sender:Get(path, onDone)
+function RequestHandler:Get(path, onDone)
     self:add({ method = "GET", path = path, onDone = onDone })
 end
 
-function Sender:Reset()
+function RequestHandler:Reset()
     self.queue = {}
     self:dropCurrent()
     self:updateWorking()
 end
 
-function Sender.StopAll()
-    for _, sender in ipairs(workingSenders()) do
-        sender:Reset()
+function RequestHandler.StopAll()
+    for _, requestHandler in ipairs(workingRequestHandlers()) do
+        requestHandler:Reset()
     end
 end
 
-return Sender
+return RequestHandler

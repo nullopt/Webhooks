@@ -2,14 +2,14 @@ local Mock = require("mock")
 local Json = require("json")
 local T = {}
 
-local function newSender(options)
+local function newRequestHandler(options)
     Mock.install()
-    package.loaded.sender = nil
-    local Sender = require("sender")
+    package.loaded.requesthandler = nil
+    local RequestHandler = require("requesthandler")
     options = options or {}
     options.url = options.url or Plugin.urls.test
     options.name = options.name or "test"
-    return Sender.New(options), Sender
+    return RequestHandler.New(options), RequestHandler
 end
 
 local function printedBy(action)
@@ -50,9 +50,9 @@ local function embed(title)
 end
 
 function T.a_table_body_is_sent_as_json()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local got
-    sender:Post("1/abc", embed("Died"), function(r) got = r end)
+    requestHandler:Post("1/abc", embed("Died"), function(r) got = r end)
     fireLogic(1)
     local request = Mock.requests[1]
     assert(request.path == "1/abc" and request.method == "POST")
@@ -64,9 +64,9 @@ function T.a_table_body_is_sent_as_json()
 end
 
 function T.sends_one_at_a_time_in_order()
-    local sender = newSender()
-    sender:Post("1/abc", embed("a"))
-    sender:Post("1/abc", embed("b"))
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("1/abc", embed("a"))
+    requestHandler:Post("1/abc", embed("b"))
     fireLogic(1)
     assert(#Mock.requests == 1)
     answer(Mock.requests[1], { status = 204, data = "" })
@@ -74,14 +74,14 @@ function T.sends_one_at_a_time_in_order()
 end
 
 function T.a_full_queue_drops_the_oldest_waiting()
-    local sender, Sender = newSender()
+    local requestHandler, RequestHandler = newRequestHandler()
     local dropped
     local lines = printedBy(function()
-        sender:Post("1/abc", embed("in flight"))
+        requestHandler:Post("1/abc", embed("in flight"))
         fireLogic(1)
-        sender:Post("1/abc", embed("oldest"), function(r) dropped = r end)
-        for i = 2, Sender.MAX_WAITING + 1 do
-            sender:Post("1/abc", embed("w" .. i))
+        requestHandler:Post("1/abc", embed("oldest"), function(r) dropped = r end)
+        for i = 2, RequestHandler.MAX_WAITING + 1 do
+            requestHandler:Post("1/abc", embed("w" .. i))
         end
     end)
     assert(dropped and dropped.ok == false and dropped.error == "dropped")
@@ -91,13 +91,13 @@ function T.a_full_queue_drops_the_oldest_waiting()
 end
 
 function T.a_404_is_rejected_and_a_timeout_is_network()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local a, b
     printedBy(function()
-        sender:Post("1/abc", embed("a"), function(r) a = r end)
+        requestHandler:Post("1/abc", embed("a"), function(r) a = r end)
         fireLogic(1)
         answer(Mock.requests[1], { status = 404, data = '{"message":"Unknown Webhook"}' })
-        sender:Post("1/abc", embed("b"), function(r) b = r end)
+        requestHandler:Post("1/abc", embed("b"), function(r) b = r end)
         fireLogic(1)
         Mock.fail(Mock.requests[2], { timedOut = true })
         fireLogic(1)
@@ -107,10 +107,10 @@ function T.a_404_is_rejected_and_a_timeout_is_network()
 end
 
 function T.a_throwing_callback_does_not_stop_the_queue()
-    local sender = newSender({ name = "my-plugin" })
+    local requestHandler = newRequestHandler({ name = "my-plugin" })
     local lines = printedBy(function()
-        sender:Post("1/abc", embed("a"), function() error("boom") end)
-        sender:Post("1/abc", embed("b"))
+        requestHandler:Post("1/abc", embed("a"), function() error("boom") end)
+        requestHandler:Post("1/abc", embed("b"))
         fireLogic(1)
         answer(Mock.requests[1], { status = 204, data = "" })
     end)
@@ -120,9 +120,9 @@ function T.a_throwing_callback_does_not_stop_the_queue()
 end
 
 function T.a_result_that_is_not_a_function_is_logged_and_raises_nothing()
-    local sender = newSender({ name = "my-plugin" })
+    local requestHandler = newRequestHandler({ name = "my-plugin" })
     local lines = printedBy(function()
-        sender:Get("status", { x = 1 })
+        requestHandler:Get("status", { x = 1 })
         fireLogic(1)
         answer(Mock.requests[1], { status = 200, data = "" })
     end)
@@ -131,8 +131,8 @@ function T.a_result_that_is_not_a_function_is_logged_and_raises_nothing()
 end
 
 function T.a_string_body_is_sent_as_it_is_with_no_content_type()
-    local sender = newSender()
-    sender:Post("a/b", "plain text")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "plain text")
     fireLogic(1)
     local request = Mock.requests[1]
     assert(request.method == "POST" and request.body == "plain text")
@@ -140,11 +140,11 @@ function T.a_string_body_is_sent_as_it_is_with_no_content_type()
 end
 
 function T.headers_are_added_to_every_request()
-    local sender = newSender({ headers = { Authorization = "Bearer abc" } })
-    sender:Post("a/b", { n = 1 })
+    local requestHandler = newRequestHandler({ headers = { Authorization = "Bearer abc" } })
+    requestHandler:Post("a/b", { n = 1 })
     fireLogic(1)
     answer(Mock.requests[1], { status = 200, data = "" })
-    sender:Get("a/b")
+    requestHandler:Get("a/b")
     fireLogic(1)
     assert(Mock.requests[1].headers.Authorization == "Bearer abc")
     assert(Mock.requests[1].headers["Content-Type"] == "application/json")
@@ -152,9 +152,9 @@ function T.headers_are_added_to_every_request()
 end
 
 function T.get_sends_no_body_and_returns_the_response_text()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local result
-    sender:Get("status", function(r) result = r end)
+    requestHandler:Get("status", function(r) result = r end)
     fireLogic(1)
     local request = Mock.requests[1]
     assert(request.method == "GET" and request.body == nil and request.path == "status")
@@ -163,10 +163,10 @@ function T.get_sends_no_body_and_returns_the_response_text()
 end
 
 function T.a_failed_request_has_an_empty_body()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local result
     printedBy(function()
-        sender:Get("status", function(r) result = r end)
+        requestHandler:Get("status", function(r) result = r end)
         fireLogic(1)
         Mock.fail(Mock.requests[1], { timedOut = true })
         fireLogic(1)
@@ -175,29 +175,29 @@ function T.a_failed_request_has_an_empty_body()
 end
 
 function T.post_raises_when_the_body_cannot_be_json()
-    local sender = newSender()
-    local ok, err = pcall(sender.Post, sender, "a/b", { 1, SECRETKEY = 2 })
+    local requestHandler = newRequestHandler()
+    local ok, err = pcall(requestHandler.Post, requestHandler, "a/b", { 1, SECRETKEY = 2 })
     assert(not ok)
     assert(not tostring(err):find("SECRETKEY", 1, true))
     assert(#Mock.requests == 0)
 end
 
-function T.new_sender_needs_a_url_and_a_name()
-    local _, Sender = newSender()
-    assert(not pcall(Sender.New, { name = "x" }))
-    assert(not pcall(Sender.New, { url = Plugin.urls.test }))
-    assert(not pcall(Sender.New, { url = Plugin.urls.test, name = "" }))
-    local ok, err = pcall(Sender.New)
+function T.new_request_handler_needs_a_url_and_a_name()
+    local _, RequestHandler = newRequestHandler()
+    assert(not pcall(RequestHandler.New, { name = "x" }))
+    assert(not pcall(RequestHandler.New, { url = Plugin.urls.test }))
+    assert(not pcall(RequestHandler.New, { url = Plugin.urls.test, name = "" }))
+    local ok, err = pcall(RequestHandler.New)
     assert(not ok)
-    assert(err:find("RequestHandler.NewSender needs a url and a name", 1, true))
+    assert(err:find("RequestHandler.New needs a url and a name", 1, true))
 end
 
 function T.posting_from_inside_a_callback_keeps_the_order()
-    local sender = newSender()
-    sender:Post("a/b", "first", function()
-        sender:Post("a/b", "third")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "first", function()
+        requestHandler:Post("a/b", "third")
     end)
-    sender:Post("a/b", "second")
+    requestHandler:Post("a/b", "second")
     fireLogic(1)
     answer(Mock.requests[1], { status = 204, data = "" })
     assert(#Mock.requests == 2 and Mock.requests[2].body == "second")
@@ -206,17 +206,17 @@ function T.posting_from_inside_a_callback_keeps_the_order()
 end
 
 function T.no_log_line_ever_holds_a_secret()
-    local sender = newSender({ headers = { Authorization = "SECRETHEADER" } })
+    local requestHandler = newRequestHandler({ headers = { Authorization = "SECRETHEADER" } })
     local lines = printedBy(function()
-        sender:Post("1/SECRETPATH", "SECRETBODY")
+        requestHandler:Post("1/SECRETPATH", "SECRETBODY")
         fireLogic(1)
         Mock.fail(Mock.requests[1], { timedOut = true })
         fireLogic(1)
-        sender:Post("1/SECRETPATH", "SECRETBODY")
+        requestHandler:Post("1/SECRETPATH", "SECRETBODY")
         fireLogic(1)
         answer(Mock.requests[2], { status = 404, data = "SECRETANSWER" })
         HTTPRequest.new = function(_, path) error("bad path " .. path) end
-        sender:Post("1/SECRETPATH", "SECRETBODY")
+        requestHandler:Post("1/SECRETPATH", "SECRETBODY")
         fireLogic(1)
     end)
     assert(#lines == 3)
@@ -225,10 +225,10 @@ function T.no_log_line_ever_holds_a_secret()
     end
 end
 
-function T.log_lines_name_the_sender()
-    local sender = newSender({ name = "my-plugin" })
+function T.log_lines_name_the_request_handler()
+    local requestHandler = newRequestHandler({ name = "my-plugin" })
     local lines = printedBy(function()
-        sender:Post("a/b", "x")
+        requestHandler:Post("a/b", "x")
         fireLogic(1)
         answer(Mock.requests[1], { status = 404, data = "" })
     end)
@@ -236,7 +236,7 @@ function T.log_lines_name_the_sender()
 end
 
 function T.a_late_answer_to_a_request_that_raised_is_ignored()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local calls = 0
     local realNew = HTTPRequest.new
     HTTPRequest.new = function(...)
@@ -249,45 +249,45 @@ function T.a_late_answer_to_a_request_that_raised_is_ignored()
         return request
     end
     printedBy(function()
-        sender:Post("a/b", "first", function() calls = calls + 1 end)
+        requestHandler:Post("a/b", "first", function() calls = calls + 1 end)
         fireLogic(1)
     end)
     HTTPRequest.new = realNew
-    sender:Post("a/b", "second")
+    requestHandler:Post("a/b", "second")
     fireLogic(1)
     answer(Mock.requests[1], { status = 204, data = "" })
     assert(calls == 1)
     assert(Mock.requests[1].cancelled)
     assert(#Mock.requests == 2)
-    sender:Post("a/b", "third")
+    requestHandler:Post("a/b", "third")
     fireLogic(1)
     assert(#Mock.requests == 2)
 end
 
 function T.a_request_the_client_does_not_make_is_given_up_at_once()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local result
     local realNew = HTTPRequest.new
     HTTPRequest.new = function()
         return nil
     end
     local lines = printedBy(function()
-        sender:Post("a/b", "first", function(r) result = r end)
+        requestHandler:Post("a/b", "first", function(r) result = r end)
         assert(result == nil)
         fireLogic(1)
     end)
     HTTPRequest.new = realNew
     assert(result and result.error == "network")
     assert(lines[1] == "[RequestHandler] test: send failed: failed to create request")
-    sender:Post("a/b", "second")
+    requestHandler:Post("a/b", "second")
     fireLogic(1)
     assert(#Mock.requests == 1 and Mock.requests[1].body == "second")
 end
 
 function T.a_429_waits_then_sends_the_same_body_again()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local got
-    sender:Post("a/b", embed("a"), function(r) got = r end)
+    requestHandler:Post("a/b", embed("a"), function(r) got = r end)
     fireLogic(1)
     Mock.answer(Mock.requests[1], { status = 429, data = '{"retry_after":2.0}' })
     assert(got == nil and #Mock.requests == 1)
@@ -301,8 +301,8 @@ function T.a_429_waits_then_sends_the_same_body_again()
 end
 
 function T.a_429_whose_body_is_not_json_waits_one_second()
-    local sender = newSender()
-    sender:Post("a/b", "x")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "x")
     fireLogic(1)
     Mock.answer(Mock.requests[1], { status = 429, data = "<html>slow down</html>" })
     fireLogic(50)
@@ -312,8 +312,8 @@ function T.a_429_whose_body_is_not_json_waits_one_second()
 end
 
 function T.a_429_reads_the_retry_after_header_before_the_body()
-    local sender = newSender()
-    sender:Post("a/b", "x")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "x")
     fireLogic(1)
     Mock.answer(Mock.requests[1], {
         status = 429,
@@ -327,8 +327,8 @@ function T.a_429_reads_the_retry_after_header_before_the_body()
 end
 
 function T.a_429_with_neither_waits_one_second_and_long_waits_are_capped()
-    local sender = newSender()
-    sender:Post("a/b", "x")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "x")
     fireLogic(1)
     Mock.answer(Mock.requests[1], { status = 429, data = "" })
     fireLogic(45)
@@ -343,10 +343,10 @@ function T.a_429_with_neither_waits_one_second_and_long_waits_are_capped()
 end
 
 function T.a_third_429_gives_up()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local got
     local lines = printedBy(function()
-        sender:Post("a/b", "x", function(r) got = r end)
+        requestHandler:Post("a/b", "x", function(r) got = r end)
         fireLogic(1)
         for i = 1, 3 do
             Mock.answer(Mock.requests[i], { status = 429, data = '{"retry_after":1}' })
@@ -358,12 +358,12 @@ function T.a_third_429_gives_up()
 end
 
 function T.a_request_with_no_answer_is_given_up()
-    local sender, Sender = newSender()
+    local requestHandler, RequestHandler = newRequestHandler()
     local got
     printedBy(function()
-        sender:Post("a/b", "x", function(r) got = r end)
+        requestHandler:Post("a/b", "x", function(r) got = r end)
         fireLogic(1)
-        fireLogic(Sender.GIVE_UP - 1)
+        fireLogic(RequestHandler.GIVE_UP - 1)
         assert(got == nil)
         fireLogic(1)
     end)
@@ -372,42 +372,42 @@ function T.a_request_with_no_answer_is_given_up()
 end
 
 function T.reset_forgets_the_queue_and_calls_nobody()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local called = false
-    sender:Post("a/b", "first", function() called = true end)
-    sender:Post("a/b", "second", function() called = true end)
+    requestHandler:Post("a/b", "first", function() called = true end)
+    requestHandler:Post("a/b", "second", function() called = true end)
     fireLogic(1)
-    sender:Reset()
+    requestHandler:Reset()
     assert(Mock.requests[1].cancelled and not called)
     fireLogic(10)
     assert(#Mock.requests == 1 and not Mock.subscribed("Logic"))
 end
 
 function T.an_answer_after_reset_is_ignored()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local called = false
-    sender:Post("a/b", "first", function() called = true end)
+    requestHandler:Post("a/b", "first", function() called = true end)
     fireLogic(1)
-    sender:Reset()
+    requestHandler:Reset()
     answer(Mock.requests[1], { status = 204, data = "" })
     assert(not called and #Mock.requests == 1)
 end
 
 function T.reset_from_inside_a_callback_sends_nothing_more()
-    local sender = newSender()
-    sender:Post("a/b", "first", function() sender:Reset() end)
-    sender:Post("a/b", "second")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "first", function() requestHandler:Reset() end)
+    requestHandler:Post("a/b", "second")
     fireLogic(1)
     answer(Mock.requests[1], { status = 204, data = "" })
     assert(#Mock.requests == 1 and not Mock.subscribed("Logic"))
-    sender:Post("a/b", "after")
+    requestHandler:Post("a/b", "after")
     fireLogic(1)
     assert(#Mock.requests == 2 and Mock.requests[2].body == "after")
 end
 
-function T.two_senders_do_not_wait_for_each_other()
-    local slow, Sender = newSender({ name = "slow" })
-    local quick = Sender.New({ url = Plugin.urls.test, name = "quick" })
+function T.two_request_handlers_do_not_wait_for_each_other()
+    local slow, RequestHandler = newRequestHandler({ name = "slow" })
+    local quick = RequestHandler.New({ url = Plugin.urls.test, name = "quick" })
     slow:Post("a/b", "slow one")
     fireLogic(1)
     Mock.answer(Mock.requests[1], { status = 429, data = "", header = "Retry-After: 60\r\n" })
@@ -421,8 +421,8 @@ function T.two_senders_do_not_wait_for_each_other()
 end
 
 function T.waits_end_when_the_games_tick_counter_restarts()
-    local sender = newSender()
-    sender:Post("a/b", "x")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "x")
     fireLogic(1)
     Mock.answer(Mock.requests[1], { status = 429, data = "" })
     Mock.fire("Logic", { logicTick = 90000 })
@@ -432,33 +432,33 @@ function T.waits_end_when_the_games_tick_counter_restarts()
     assert(#Mock.requests == 2)
 end
 
-function T.the_library_listens_to_logic_only_while_a_sender_has_work()
-    local sender = newSender()
+function T.the_library_listens_to_logic_only_while_a_request_handler_has_work()
+    local requestHandler = newRequestHandler()
     assert(not Mock.subscribed("Logic"))
-    sender:Post("a/b", "x")
+    requestHandler:Post("a/b", "x")
     assert(Mock.subscribed("Logic"))
     fireLogic(1)
     answer(Mock.requests[1], { status = 204, data = "" })
     assert(not Mock.subscribed("Logic"))
-    sender:Post("a/b", "y")
+    requestHandler:Post("a/b", "y")
     assert(Mock.subscribed("Logic"))
 end
 
-function T.stop_all_resets_every_sender_with_work()
-    local first, Sender = newSender()
-    local second = Sender.New({ url = Plugin.urls.test, name = "second" })
+function T.stop_all_resets_every_request_handler_with_work()
+    local first, RequestHandler = newRequestHandler()
+    local second = RequestHandler.New({ url = Plugin.urls.test, name = "second" })
     first:Post("a/b", "x")
     second:Post("a/b", "y")
     fireLogic(1)
-    Sender.StopAll()
+    RequestHandler.StopAll()
     assert(Mock.requests[1].cancelled and Mock.requests[2].cancelled)
     assert(not Mock.subscribed("Logic"))
 end
 
 function T.a_late_answer_to_an_earlier_request_of_the_same_message_is_ignored()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local calls = 0
-    sender:Post("a/b", "x", function() calls = calls + 1 end)
+    requestHandler:Post("a/b", "x", function() calls = calls + 1 end)
     fireLogic(1)
     Mock.answer(Mock.requests[1], { status = 429, data = "" })
     fireLogic(60)
@@ -470,7 +470,7 @@ function T.a_late_answer_to_an_earlier_request_of_the_same_message_is_ignored()
 end
 
 function T.a_request_that_answers_at_once_and_then_raises_finishes_once_with_its_answer()
-    local sender, Sender = newSender()
+    local requestHandler, RequestHandler = newRequestHandler()
     local calls = 0
     local got
     local realNew = HTTPRequest.new
@@ -484,7 +484,7 @@ function T.a_request_that_answers_at_once_and_then_raises_finishes_once_with_its
         return request
     end
     local lines = printedBy(function()
-        sender:Post("a/b", "x", function(r)
+        requestHandler:Post("a/b", "x", function(r)
             calls = calls + 1
             got = r
         end)
@@ -493,14 +493,14 @@ function T.a_request_that_answers_at_once_and_then_raises_finishes_once_with_its
         fireLogic(1)
     end)
     assert(calls == 1 and got.ok == true and #lines == 0)
-    fireLogic(Sender.GIVE_UP)
+    fireLogic(RequestHandler.GIVE_UP)
     assert(calls == 1)
 end
 
-function T.stop_all_from_inside_a_callback_stops_the_sender_that_is_calling_back()
-    local first, Sender = newSender()
-    local second = Sender.New({ url = Plugin.urls.test, name = "second" })
-    first:Post("a/b", "first", function() Sender.StopAll() end)
+function T.stop_all_from_inside_a_callback_stops_the_request_handler_that_is_calling_back()
+    local first, RequestHandler = newRequestHandler()
+    local second = RequestHandler.New({ url = Plugin.urls.test, name = "second" })
+    first:Post("a/b", "first", function() RequestHandler.StopAll() end)
     first:Post("a/b", "second")
     fireLogic(1)
     second:Post("a/b", "other")
@@ -511,7 +511,7 @@ function T.stop_all_from_inside_a_callback_stops_the_sender_that_is_calling_back
 end
 
 function T.the_library_subscribes_once_for_a_run_of_queued_messages()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local subscribes = 0
     local unsubscribes = 0
     local realSubscribe = Event.Logic.Subscribe
@@ -524,10 +524,10 @@ function T.the_library_subscribes_once_for_a_run_of_queued_messages()
         unsubscribes = unsubscribes + 1
         realUnsubscribe(...)
     end
-    sender:Post("a/b", "one", function()
-        sender:Post("a/b", "three")
+    requestHandler:Post("a/b", "one", function()
+        requestHandler:Post("a/b", "three")
     end)
-    sender:Post("a/b", "two")
+    requestHandler:Post("a/b", "two")
     fireLogic(1)
     answer(Mock.requests[1], { status = 204, data = "" })
     answer(Mock.requests[2], { status = 204, data = "" })
@@ -535,8 +535,8 @@ function T.the_library_subscribes_once_for_a_run_of_queued_messages()
     assert(subscribes == 1 and unsubscribes == 1)
 end
 
-function T.stop_all_from_a_result_function_reaches_a_sender_whose_request_answered_inside_post()
-    local sender, Sender = newSender()
+function T.stop_all_from_a_result_function_reaches_a_request_handler_whose_request_answered_inside_post()
+    local requestHandler, RequestHandler = newRequestHandler()
     local realNew = HTTPRequest.new
     HTTPRequest.new = function(...)
         local request = realNew(...)
@@ -547,10 +547,10 @@ function T.stop_all_from_a_result_function_reaches_a_sender_whose_request_answer
         end
         return request
     end
-    sender:Post("a/b", "first", function()
+    requestHandler:Post("a/b", "first", function()
         HTTPRequest.new = realNew
-        sender:Post("a/b", "queued")
-        Sender.StopAll()
+        requestHandler:Post("a/b", "queued")
+        RequestHandler.StopAll()
     end)
     fireLogic(1)
     HTTPRequest.new = realNew
@@ -560,13 +560,13 @@ function T.stop_all_from_a_result_function_reaches_a_sender_whose_request_answer
 end
 
 function T.a_logic_event_inside_a_result_function_raises_nothing_and_sending_goes_on()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local tickRaised
     local secondDone
-    sender:Post("a/b", "first", function()
+    requestHandler:Post("a/b", "first", function()
         Mock.fire("Logic", {})
-        tickRaised = not pcall(sender.tick, sender)
-        sender:Post("a/b", "second", function(result)
+        tickRaised = not pcall(requestHandler.tick, requestHandler)
+        requestHandler:Post("a/b", "second", function(result)
             secondDone = result
         end)
     end)
@@ -579,9 +579,9 @@ function T.a_logic_event_inside_a_result_function_raises_nothing_and_sending_goe
 end
 
 function T.the_next_queued_message_is_not_started_inside_a_callback()
-    local sender = newSender()
-    sender:Post("a/b", "first")
-    sender:Post("a/b", "second")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "first")
+    requestHandler:Post("a/b", "second")
     fireLogic(1)
     assert(answerOnly(Mock.requests[1], { status = 204, data = "" }) == 0)
     assert(#Mock.requests == 1)
@@ -590,10 +590,10 @@ function T.the_next_queued_message_is_not_started_inside_a_callback()
 end
 
 function T.a_result_function_is_called_on_the_next_logic_event()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local calls = 0
     local got
-    sender:Post("a/b", "x", function(r)
+    requestHandler:Post("a/b", "x", function(r)
         calls = calls + 1
         got = r
     end)
@@ -605,9 +605,9 @@ function T.a_result_function_is_called_on_the_next_logic_event()
 end
 
 function T.a_post_from_a_result_function_is_not_started_inside_a_callback()
-    local sender = newSender()
-    sender:Post("a/b", "first", function()
-        sender:Post("a/b", "second")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "first", function()
+        requestHandler:Post("a/b", "second")
     end)
     fireLogic(1)
     assert(answerOnly(Mock.requests[1], { status = 204, data = "" }) == 0)
@@ -617,8 +617,8 @@ function T.a_post_from_a_result_function_is_not_started_inside_a_callback()
 end
 
 function T.a_429_is_sent_again_51_logic_events_after_the_answer()
-    local sender = newSender()
-    sender:Post("a/b", "x")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "x")
     fireLogic(1)
     local reply = { status = 429, data = "", header = "Retry-After: 1\r\n" }
     Mock.answer(Mock.requests[1], reply)
@@ -629,48 +629,48 @@ function T.a_429_is_sent_again_51_logic_events_after_the_answer()
 end
 
 function T.an_answer_recorded_before_reset_is_forgotten()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local called = false
-    sender:Post("a/b", "x", function() called = true end)
+    requestHandler:Post("a/b", "x", function() called = true end)
     fireLogic(1)
     answerOnly(Mock.requests[1], { status = 204, data = "" })
-    sender:Reset()
+    requestHandler:Reset()
     fireLogic(10)
     assert(not called and #Mock.requests == 1)
 end
 
 function T.an_answer_just_before_the_give_up_is_handled_not_given_up()
-    local sender, Sender = newSender()
+    local requestHandler, RequestHandler = newRequestHandler()
     local got
-    sender:Post("a/b", "x", function(r) got = r end)
+    requestHandler:Post("a/b", "x", function(r) got = r end)
     fireLogic(1)
-    fireLogic(Sender.GIVE_UP - 1)
+    fireLogic(RequestHandler.GIVE_UP - 1)
     answerOnly(Mock.requests[1], { status = 204, data = "" })
     fireLogic(1)
     assert(got.ok == true and not Mock.requests[1].cancelled)
 end
 
 function T.post_starts_nothing_until_the_next_logic_event()
-    local sender = newSender()
-    sender:Post("a/b", "x")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "x")
     assert(#Mock.requests == 0 and Mock.subscribed("Logic"))
     fireLogic(1)
     assert(#Mock.requests == 1 and Mock.requests[1].body == "x")
 end
 
 function T.get_starts_nothing_until_the_next_logic_event()
-    local sender = newSender()
-    sender:Get("status")
+    local requestHandler = newRequestHandler()
+    requestHandler:Get("status")
     assert(#Mock.requests == 0 and Mock.subscribed("Logic"))
     fireLogic(1)
     assert(#Mock.requests == 1 and Mock.requests[1].method == "GET")
 end
 
 function T.a_post_made_inside_another_requests_callback_is_not_started_there()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local raw = HTTPRequest.new(Plugin.urls.test, "raw")
     raw:Get(function()
-        sender:Post("a/b", "x")
+        requestHandler:Post("a/b", "x")
     end)
     assert(answerOnly(raw, { status = 200, data = "" }) == 0)
     fireLogic(1)
@@ -678,21 +678,21 @@ function T.a_post_made_inside_another_requests_callback_is_not_started_there()
 end
 
 function T.reset_before_the_first_logic_event_sends_nothing()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local called = false
-    sender:Post("a/b", "x", function() called = true end)
-    sender:Reset()
+    requestHandler:Post("a/b", "x", function() called = true end)
+    requestHandler:Reset()
     fireLogic(10)
     assert(#Mock.requests == 0 and not called and not Mock.subscribed("Logic"))
 end
 
 function T.a_ninth_post_before_a_logic_event_drops_the_first()
-    local sender, Sender = newSender()
+    local requestHandler, RequestHandler = newRequestHandler()
     local dropped
     local lines = printedBy(function()
-        sender:Post("a/b", "first", function(r) dropped = r end)
-        for i = 2, Sender.MAX_WAITING + 1 do
-            sender:Post("a/b", "message " .. i)
+        requestHandler:Post("a/b", "first", function(r) dropped = r end)
+        for i = 2, RequestHandler.MAX_WAITING + 1 do
+            requestHandler:Post("a/b", "message " .. i)
         end
     end)
     assert(dropped and dropped.error == "dropped")
@@ -702,10 +702,10 @@ function T.a_ninth_post_before_a_logic_event_drops_the_first()
 end
 
 function T.messages_posted_before_a_logic_event_are_sent_in_order()
-    local sender = newSender()
-    sender:Post("a/b", "first")
-    sender:Post("a/b", "second")
-    sender:Post("a/b", "third")
+    local requestHandler = newRequestHandler()
+    requestHandler:Post("a/b", "first")
+    requestHandler:Post("a/b", "second")
+    requestHandler:Post("a/b", "third")
     fireLogic(1)
     assert(#Mock.requests == 1 and Mock.requests[1].body == "first")
     answer(Mock.requests[1], { status = 204, data = "" })
@@ -715,7 +715,7 @@ function T.messages_posted_before_a_logic_event_are_sent_in_order()
 end
 
 function T.a_result_function_that_posts_again_after_a_refused_request_is_tried_once_for_each_logic_event()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local attempts = 0
     HTTPRequest.new = function()
         attempts = attempts + 1
@@ -724,11 +724,11 @@ function T.a_result_function_that_posts_again_after_a_refused_request_is_tried_o
     local function again(result)
         -- the limit of 20 keeps a failing run short.
         if not result.ok and attempts < 20 then
-            sender:Post("a/b", "x", again)
+            requestHandler:Post("a/b", "x", again)
         end
     end
     printedBy(function()
-        sender:Post("a/b", "x", again)
+        requestHandler:Post("a/b", "x", again)
         fireLogic(1)
         assert(attempts == 1, "attempts after one Logic event: " .. attempts)
         fireLogic(4)
@@ -738,14 +738,14 @@ function T.a_result_function_that_posts_again_after_a_refused_request_is_tried_o
 end
 
 function T.queued_messages_the_client_refuses_fail_one_for_each_logic_event()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local results = {}
     HTTPRequest.new = function(_, path)
         error("refused " .. path)
     end
     local lines = printedBy(function()
         for i = 1, 3 do
-            sender:Post("a/b", "message " .. i, function(r) results[#results + 1] = r end)
+            requestHandler:Post("a/b", "message " .. i, function(r) results[#results + 1] = r end)
         end
         fireLogic(1)
         assert(#results == 1, "results after one Logic event: " .. #results)
@@ -763,10 +763,10 @@ function T.queued_messages_the_client_refuses_fail_one_for_each_logic_event()
 end
 
 function T.a_429_whose_second_try_the_client_refuses_ends_as_network_and_leaves_nothing_working()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local got
     printedBy(function()
-        sender:Post("a/b", "x", function(r) got = r end)
+        requestHandler:Post("a/b", "x", function(r) got = r end)
         fireLogic(1)
         Mock.answer(Mock.requests[1], { status = 429, data = "", header = "Retry-After: 1\r\n" })
         HTTPRequest.new = function() return nil end
@@ -778,13 +778,13 @@ function T.a_429_whose_second_try_the_client_refuses_ends_as_network_and_leaves_
 end
 
 function T.reset_from_the_result_function_of_a_refused_request_sends_nothing_more()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local secondCalled = false
     local realNew = HTTPRequest.new
     HTTPRequest.new = function() return nil end
     printedBy(function()
-        sender:Post("a/b", "first", function() sender:Reset() end)
-        sender:Post("a/b", "second", function() secondCalled = true end)
+        requestHandler:Post("a/b", "first", function() requestHandler:Reset() end)
+        requestHandler:Post("a/b", "second", function() secondCalled = true end)
         fireLogic(1)
     end)
     HTTPRequest.new = realNew
@@ -794,18 +794,18 @@ function T.reset_from_the_result_function_of_a_refused_request_sends_nothing_mor
 end
 
 function T.a_refused_message_after_an_answered_one_is_tried_once_for_each_logic_event()
-    local sender = newSender()
+    local requestHandler = newRequestHandler()
     local attempts = 0
     local firstDone = false
     local function again(result)
         -- the limit of 20 keeps a failing run short.
         if not result.ok and attempts < 20 then
-            sender:Post("a/b", "second", again)
+            requestHandler:Post("a/b", "second", again)
         end
     end
     printedBy(function()
-        sender:Post("a/b", "first", function() firstDone = true end)
-        sender:Post("a/b", "second", again)
+        requestHandler:Post("a/b", "first", function() firstDone = true end)
+        requestHandler:Post("a/b", "second", again)
         fireLogic(1)
         HTTPRequest.new = function()
             attempts = attempts + 1

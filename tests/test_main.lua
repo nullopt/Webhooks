@@ -19,19 +19,19 @@ function T.the_manifest_asks_for_http_access_and_lists_no_urls()
     assert(manifest.urls == nil)
 end
 
-function T.main_offers_new_sender()
+function T.main_offers_new()
     require("mock").install()
     local RequestHandler = dofile("src/main.lua")
-    assert(RequestHandler.NewSender == require("sender").New)
+    assert(RequestHandler.New == require("requesthandler").New)
 end
 
-function T.shutdown_stops_every_sender()
+function T.shutdown_stops_every_request_handler()
     local Mock = require("mock")
     Mock.install()
-    package.loaded.sender = nil
+    package.loaded.requesthandler = nil
     local RequestHandler = dofile("src/main.lua")
-    local sender = RequestHandler.NewSender({ url = Plugin.urls.test, name = "test" })
-    sender:Post("a/b", "x")
+    local requestHandler = RequestHandler.New({ url = Plugin.urls.test, name = "test" })
+    requestHandler:Post("a/b", "x")
     Mock.fire("Logic", {})
     PluginShutdown()
     assert(Mock.requests[1].cancelled and not Mock.subscribed("Logic"))
