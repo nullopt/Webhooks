@@ -6,7 +6,7 @@ Sender.MAX_WAITING = 8
 Sender.GIVE_UP = 1500
 Sender.MAX_RETRIES = 2
 
-local KEY = "webhooks"
+local KEY = "RequestHandler"
 local EVENTS_PER_SECOND = 50
 local working = {}
 
@@ -62,7 +62,7 @@ function Sender.New(options)
     options = options or {}
     local name = options.name
     if options.url == nil or type(name) ~= "string" or name == "" then
-        error("webhooks.NewSender needs a url and a name", 2)
+        error("RequestHandler.NewSender needs a url and a name", 2)
     end
     return setmetatable({
         url = options.url,
@@ -73,7 +73,7 @@ function Sender.New(options)
 end
 
 function Sender:log(message)
-    print("[webhooks] " .. self.name .. ": " .. message)
+    print("[RequestHandler] " .. self.name .. ": " .. message)
 end
 
 function Sender:logFailure(why)

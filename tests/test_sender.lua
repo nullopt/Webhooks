@@ -116,7 +116,7 @@ function T.a_throwing_callback_does_not_stop_the_queue()
     end)
     assert(#Mock.requests == 2)
     assert(#lines == 1)
-    assert(lines[1] == "[webhooks] my-plugin: the result function raised an error")
+    assert(lines[1] == "[RequestHandler] my-plugin: the result function raised an error")
 end
 
 function T.a_result_that_is_not_a_function_is_logged_and_raises_nothing()
@@ -127,7 +127,7 @@ function T.a_result_that_is_not_a_function_is_logged_and_raises_nothing()
         answer(Mock.requests[1], { status = 200, data = "" })
     end)
     assert(#lines == 1)
-    assert(lines[1] == "[webhooks] my-plugin: the result function raised an error")
+    assert(lines[1] == "[RequestHandler] my-plugin: the result function raised an error")
 end
 
 function T.a_string_body_is_sent_as_it_is_with_no_content_type()
@@ -189,7 +189,7 @@ function T.new_sender_needs_a_url_and_a_name()
     assert(not pcall(Sender.New, { url = Plugin.urls.test, name = "" }))
     local ok, err = pcall(Sender.New)
     assert(not ok)
-    assert(err:find("webhooks.NewSender needs a url and a name", 1, true))
+    assert(err:find("RequestHandler.NewSender needs a url and a name", 1, true))
 end
 
 function T.posting_from_inside_a_callback_keeps_the_order()
@@ -232,7 +232,7 @@ function T.log_lines_name_the_sender()
         fireLogic(1)
         answer(Mock.requests[1], { status = 404, data = "" })
     end)
-    assert(lines[1] == "[webhooks] my-plugin: send failed: rejected (status 404)")
+    assert(lines[1] == "[RequestHandler] my-plugin: send failed: rejected (status 404)")
 end
 
 function T.a_late_answer_to_a_request_that_raised_is_ignored()
@@ -278,7 +278,7 @@ function T.a_request_the_client_does_not_make_is_given_up_at_once()
     end)
     HTTPRequest.new = realNew
     assert(result and result.error == "network")
-    assert(lines[1] == "[webhooks] test: send failed: failed to create request")
+    assert(lines[1] == "[RequestHandler] test: send failed: failed to create request")
     sender:Post("a/b", "second")
     fireLogic(1)
     assert(#Mock.requests == 1 and Mock.requests[1].body == "second")

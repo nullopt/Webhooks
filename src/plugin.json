@@ -1,5 +1,5 @@
 {
-    "name": "Webhooks",
+    "name": "RequestHandler",
     "version": "0.1.1",
     "contactEmailAddress": "nullgpt@protonmail.com",
     "requiredDependencies": {},

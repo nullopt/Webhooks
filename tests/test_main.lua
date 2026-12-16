@@ -8,9 +8,9 @@ local function readManifest()
 end
 
 function T.main_returns_the_library()
-    local Webhooks = dofile("src/main.lua")
-    assert(Webhooks.Json == require("json"))
-    assert(Webhooks.version == readManifest().version)
+    local RequestHandler = dofile("src/main.lua")
+    assert(RequestHandler.Json == require("json"))
+    assert(RequestHandler.version == readManifest().version)
 end
 
 function T.the_manifest_asks_for_http_access_and_lists_no_urls()
@@ -21,16 +21,16 @@ end
 
 function T.main_offers_new_sender()
     require("mock").install()
-    local Webhooks = dofile("src/main.lua")
-    assert(Webhooks.NewSender == require("sender").New)
+    local RequestHandler = dofile("src/main.lua")
+    assert(RequestHandler.NewSender == require("sender").New)
 end
 
 function T.shutdown_stops_every_sender()
     local Mock = require("mock")
     Mock.install()
     package.loaded.sender = nil
-    local Webhooks = dofile("src/main.lua")
-    local sender = Webhooks.NewSender({ url = Plugin.urls.test, name = "test" })
+    local RequestHandler = dofile("src/main.lua")
+    local sender = RequestHandler.NewSender({ url = Plugin.urls.test, name = "test" })
     sender:Post("a/b", "x")
     Mock.fire("Logic", {})
     PluginShutdown()

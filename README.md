@@ -1,6 +1,6 @@
-# Webhooks
+# RequestHandler
 
-[![CI](https://github.com/nullopt/Webhooks/actions/workflows/ci.yml/badge.svg)](https://github.com/nullopt/Webhooks/actions/workflows/ci.yml)
+[![CI](https://github.com/nullopt/RequestHandler/actions/workflows/ci.yml/badge.svg)](https://github.com/nullopt/RequestHandler/actions/workflows/ci.yml)
 
 A library that sends GET and POST requests for your plugin.
 
@@ -15,7 +15,7 @@ A library that sends GET and POST requests for your plugin.
 In your `plugin.json`:
 
 ```json
-"requiredDependencies": { "webhooks": "webhooks" },
+"requiredDependencies": { "RequestHandler": "RequestHandler" },
 "requiredPermissions": ["httpAccess"],
 "urls": { "hook": "https://discord.com/api/webhooks/" }
 ```
@@ -23,7 +23,7 @@ In your `plugin.json`:
 In your plugin:
 
 ```lua
-local sender = webhooks.NewSender({
+local sender = RequestHandler.NewSender({
     url = Plugin.urls.hook,
     name = "my-plugin",
 })
@@ -42,16 +42,16 @@ end
 ## Install
 
 1. **Get the library.** The plugin is the `src/` folder of this repository. In the client, the
-   development plugin folder named `webhooks` is that folder itself, or a link to it.
+   development plugin folder named `RequestHandler` is that folder itself, or a link to it.
 
 2. **Ask for it in your `plugin.json`.**
 
    ```json
-   "requiredDependencies": { "webhooks": "webhooks" }
+   "requiredDependencies": { "RequestHandler": "RequestHandler" }
    ```
 
-   The key is the name of the global your plugin gets, here `webhooks`. The value is the folder
-   name of the library in your development folder. Use the Plugin Hub ID once the library has one.
+   The key is the name of the global your plugin gets, here `RequestHandler`. The value is the
+   folder name of the library in your development folder. Use the Plugin Hub ID once the library has one.
 
 3. **Allow your host.** List the host you send to under `urls`, and ask for `httpAccess`.
 
@@ -63,7 +63,7 @@ end
    The library asks for `httpAccess` too. The player allows it once.
 
 There is nothing to `require`. The client gives the library to your plugin as the global
-`webhooks`.
+`RequestHandler`.
 
 ## Use
 
@@ -72,7 +72,7 @@ There is nothing to `require`. The client gives the library to your plugin as th
 Make one sender for each host.
 
 ```lua
-local sender = webhooks.NewSender({
+local sender = RequestHandler.NewSender({
     url = Plugin.urls.hook,
     name = "my-plugin",
 })
@@ -87,7 +87,7 @@ local sender = webhooks.NewSender({
 With headers:
 
 ```lua
-local sender = webhooks.NewSender({
+local sender = RequestHandler.NewSender({
     url = Plugin.urls.hook,
     name = "my-plugin",
     headers = { Authorization = "Bearer abc" },
@@ -145,12 +145,12 @@ end
 
 | Call | What it does |
 |---|---|
-| `webhooks.NewSender(options)` | Makes a sender. |
+| `RequestHandler.NewSender(options)` | Makes a sender. |
 | `sender:Post(path, body, onDone)` | Queues a POST. `body` is a table or a string. `onDone` is optional. |
 | `sender:Get(path, onDone)` | Queues a GET. `onDone` is optional. |
 | `sender:Reset()` | Forgets the queue and cancels the request in flight. |
-| `webhooks.Json` | The JSON library. See [JSON](#json). |
-| `webhooks.version` | The library's version, a string such as `"0.1.1"`. |
+| `RequestHandler.Json` | The JSON library. See [JSON](#json). |
+| `RequestHandler.version` | The library's version, a string such as `"0.1.1"`. |
 
 Only `Post`, `Get` and `Reset` are for you to call. Anything else on a sender is the library's
 own.
@@ -223,7 +223,7 @@ You can skip this part until you need it.
 - A string is sent with no `Content-Type`, unless you pass one in `headers`:
 
   ```lua
-  local sender = webhooks.NewSender({
+  local sender = RequestHandler.NewSender({
       url = Plugin.urls.hook,
       name = "my-plugin",
       headers = { ["Content-Type"] = "text/plain" },
@@ -236,12 +236,12 @@ You can skip this part until you need it.
 
 ### JSON
 
-`webhooks.Json` is [rxi/json.lua](https://github.com/rxi/json.lua), MIT licence, unchanged. Its
-licence is at the top of `src/json.lua`.
+`RequestHandler.Json` is [rxi/json.lua](https://github.com/rxi/json.lua), MIT licence, unchanged.
+Its licence is at the top of `src/json.lua`.
 
 ```lua
-local text = webhooks.Json.encode({ name = "Ada", levels = { 1, 2, 3 } })
-local value = webhooks.Json.decode('{"name":"Ada","levels":[1,2,3]}')
+local text = RequestHandler.Json.encode({ name = "Ada", levels = { 1, 2, 3 } })
+local value = RequestHandler.Json.decode('{"name":"Ada","levels":[1,2,3]}')
 ```
 
 `encode` raises an error when the value has no JSON form. `decode` raises an error when the text
@@ -249,7 +249,7 @@ is not valid JSON, so call it under `pcall` for text a server sent you:
 
 ```lua
 sender:Get("some/path", function(result)
-    local ok, value = pcall(webhooks.Json.decode, result.body)
+    local ok, value = pcall(RequestHandler.Json.decode, result.body)
     if not ok then
         value = nil
     end
